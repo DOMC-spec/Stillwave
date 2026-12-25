@@ -81,6 +81,8 @@ public final class UiProbe extends Instrumentation {
             checkSleepControl();
             try{
                 chooseMode("Баланс — двумерный регулятор");
+                idle(this::checkSceneBalance);
+                idle(()->tap("Точный баланс четырёх дорожек"));
                 idle(this::checkPad);
                 idle(()->{
                     View tree=activity.getWindow().getDecorView();
@@ -94,7 +96,7 @@ public final class UiProbe extends Instrumentation {
             idle(()->{
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
             });
-            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, 4 edge readouts and 4 precise ranges, system colors and M3 handle.\n");
+            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, context-aware XY + 2 native ranges and old four-lane balance, system colors and M3 handle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable cause){
             Bundle result=new Bundle();result.putString("stream","\nFAIL: "+cause+"\n");
@@ -233,6 +235,20 @@ public final class UiProbe extends Instrumentation {
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Dialog choice not clickable: "+text);
+    }
+    private void checkSceneBalance(){
+        View tree=activity.getWindow().getDecorView(),field=prefix(tree,"Поле баланса сцены.",false);
+        require(field!=null&&field.isShown()&&Math.abs(field.getWidth()-field.getHeight())<=1&&field.getWidth()>=dp(96),"Context pad isn't square");
+        String desc=field.getContentDescription().toString();
+        require(desc.contains("Эмбиент")&&(desc.contains("Минимал-техно")||desc.contains("Lo-fi")),"Focus X axis");
+        View x=prefix(tree,"Эмбиент → ",false),y=find(tree,"Громкость генератора текущей сцены",false);
+        require(x instanceof SeekBar&&x.isShown()&&x.getHeight()>=dp(48),"Missing precise X axis");
+        require(y instanceof SeekBar&&y.isShown()&&y.getHeight()>=dp(48),"Missing precise music axis");
+        SeekBar horizontal=(SeekBar)x,music=(SeekBar)y;int priorX=horizontal.getProgress(),priorY=music.getProgress();
+        change(horizontal,priorX==47?48:47);require(music.getProgress()==priorY,"Horizontal changed independent Y");
+        change(music,priorY==62?63:62);require(horizontal.getProgress()==(priorX==47?48:47),"Vertical changed independent X");
+        change(horizontal,priorX);change(music,priorY);
+        require(button("Слушать").isEnabled(),"Balance editing started playback");
     }
     private void checkPad(){
         View tree=activity.getWindow().getDecorView();

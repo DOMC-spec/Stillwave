@@ -49,6 +49,9 @@ public final class MainActivity extends Activity {
     private TextView scopeSummary;
     private int appliedPalette;
     private BalanceMixerView balanceMixer;
+    private SceneBalanceView sceneBalance;
+    private Part exactBalanceButton;
+    private boolean exactBalanceExpanded;
     private LinearLayout sleepPanel;private RadioGroup sleepChoices;
     private RadioButton deepChoice,classicChoice;
     private LinearLayout activityPanel,walkPanel;
@@ -86,7 +89,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
-        if(state!=null){optIn.pending=state.getBoolean("stepPrompt");optIn.granted=state.getBoolean("applyStepGrant");optIn.revision=state.getLong("stepRevision");
+        if(state!=null){exactBalanceExpanded=state.getBoolean("exactBalanceExpanded");optIn.pending=state.getBoolean("stepPrompt");optIn.granted=state.getBoolean("applyStepGrant");optIn.revision=state.getLong("stepRevision");
             sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -107,7 +110,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
@@ -160,6 +163,8 @@ public final class MainActivity extends Activity {
     private void go(int next){if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
     private void build(){
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
+        if(sceneBalance!=null)sceneBalance.disable();
+        sceneBalance=null;exactBalanceButton=null;
         immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         sleepPanel=null;sleepChoices=null;deepChoice=classicChoice=null;
         activityPanel=walkPanel=null;activityTitle=rhythmLabel=manualLabel=cadenceNote=musicHint=null;
@@ -303,7 +308,7 @@ public final class MainActivity extends Activity {
     }
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
-        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка сцены и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Открой категорию или оставь только включённые слои. Ноль выключает звук отдельного слоя.");
+        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Горизонталь и вертикаль управляют характером фона и музыкой выбранной сцены.":"Открой категорию или оставь только включённые слои. Ноль выключает звук отдельного слоя.");
         addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
@@ -435,11 +440,24 @@ public final class MainActivity extends Activity {
         add(body,wordButton("Вид микшера · "+(padMode?"Баланс":"Подробный"),color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::showSettings));
         gap(body,7);
         if(!padMode){addMixerSliders();return;}
+        sceneBalance=new SceneBalanceView(this,new SceneBalanceView.Listener(){
+            public void balance(float x,float music){if(service!=null){service.setContextBalance(x,music);refresh();}}
+            public boolean isCurrent(long revision,String scene,boolean lofi){
+                if(service==null||service!=renderedService)return false;
+                PlaybackService.State state=service.snapshot();
+                return !state.waking&&state.mixRevision==revision&&state.scene.equals(scene)&&state.lofi==lofi;
+            }
+        });
+        add(body,sceneBalance);gap(body,6);
+        exactBalanceButton=wordButton("Точный баланс четырёх дорожек",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
+            exactBalanceExpanded=!exactBalanceExpanded;refresh();
+        });
+        add(body,exactBalanceButton);gap(body,6);
         balanceMixer=new BalanceMixerView(this,new BalanceMixerView.Listener(){
             public void noise(float white,float ocean){if(service!=null){service.setNoiseBalance(white,ocean);refresh();}}
             public void music(float level){if(service!=null){service.setMusicBalance(level);refresh();}}
             public void layer(int channel,float level){if(service!=null){service.setLevel(BALANCE_LAYERS[channel],level);refresh();}}
-            public boolean isCurrent(long revision){return service!=null&&service==renderedService&&service.snapshot().mixRevision==revision;}
+            public boolean isCurrent(long revision){return service!=null&&service==renderedService&&balanceMixer!=null&&balanceMixer.isShown()&&service.snapshot().mixRevision==revision;}
         });
         add(body,balanceMixer);
     }
@@ -554,10 +572,23 @@ public final class MainActivity extends Activity {
             sliders[i].setEnabled(true);
         }
         refreshSections(s);
-        if(balanceMixer!=null&&service!=renderedService)balanceMixer.setEditingEnabled(false);
+        if(service!=renderedService){
+            if(sceneBalance!=null)sceneBalance.disable();
+            if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
+        }
         renderedService=service;
-        if(balanceMixer!=null){
-            if(s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
+        if(sceneBalance!=null){
+            boolean waking=s!=null&&s.waking;
+            sceneBalance.setVisibility(waking?View.GONE:View.VISIBLE);
+            if(s==null||waking)sceneBalance.disable();
+            else sceneBalance.show(s.scene,s.lofi,rhythmic(s)?s.rhythm:MixProfile.environmentBalance(s.levels),s.levels[MixProfile.SLEEP_MUSIC],s.mixRevision);
+            exactBalanceButton.setVisibility(waking?View.GONE:View.VISIBLE);
+            String display=exactBalanceExpanded?"Скрыть точный баланс":"Точный баланс четырёх дорожек";
+            text((TextView)exactBalanceButton.getChildAt(0),display);
+            if(!display.contentEquals(exactBalanceButton.getContentDescription()))exactBalanceButton.setContentDescription(display);
+            boolean exact=waking||exactBalanceExpanded;
+            balanceMixer.setVisibility(exact?View.VISIBLE:View.GONE);
+            if(exact&&s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
             else balanceMixer.setEditingEnabled(false);
         }
         long alarm=nextAlarm();boolean mutedMaster=s!=null&&s.masterVolume==0f;
