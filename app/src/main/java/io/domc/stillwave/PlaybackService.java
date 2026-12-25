@@ -69,7 +69,7 @@ public final class PlaybackService extends Service {
     @Override public IBinder onBind(Intent intent){return binder;}
     @Override public void onCreate(){
         super.onCreate();
-        engine=new MixerEngine(this,key->fail("Не удалось воспроизвести запись: "+key));
+        engine=new MixerEngine(this,key->fail("Не удалось воспроизвести слой: "+key),this::wakeTick);
         audio=getSystemService(AudioManager.class);notices=getSystemService(NotificationManager.class);
         cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
         cpu.setReferenceCounted(false);
@@ -162,7 +162,7 @@ public final class PlaybackService extends Service {
     }
     private void retarget(long duration){
         int h=hour();lastPart=MixProfile.daypart(h);
-        engine.mix(profile.levels(h),now(),playing?duration:0);wakeTick();
+        engine.scene(profile.scene);engine.mix(profile.levels(h),now(),playing?duration:0);wakeTick();
     }
     public void setSleepTimer(int minutes){timer.sleep(minutes,now());lastPhase="off";wakeTick();}
     public void setPomodoro(int workMinutes,int breakMinutes){
@@ -233,7 +233,7 @@ public final class PlaybackService extends Service {
             if(!output.ensureFocus()){fail(FOCUS_ERROR);return;}
             loading=true;engaged=true;error="";media.setActive(true);publish();
             main.removeCallbacks(loadTimeout);main.postDelayed(loadTimeout,15000);
-            engine.open(this::readyToPlay);
+            engine.open(targets,this::readyToPlay);
         }catch(IOException|RuntimeException e){fail("Не удалось открыть встроенные звуки.");}
     }
     private void readyToPlay(){
@@ -243,7 +243,7 @@ public final class PlaybackService extends Service {
             long n=now();reconcilePhase(n);
             int h=hour();float[] targets=profile.levels(h);
             resumedAt=n;lastPart=MixProfile.daypart(h);
-            engine.mix(targets,n,0);playing=true;
+            engine.scene(profile.scene);engine.mix(targets,n,0);playing=true;
             if(!cpu.isHeld())cpu.acquire();
             releaseStartupLease(); // transfer CPU ownership without an uncovered interval
             timer.resume(n);if(waking)wakeTimer.resume(n);
@@ -294,7 +294,7 @@ public final class PlaybackService extends Service {
         int h=hour();int part=MixProfile.daypart(h);
         boolean phaseChange=reconcilePhase(n);
         if(phaseChange || (part!=lastPart&&profile.adaptive)){
-            engine.mix(profile.levels(h),n,SCENE_MS);publish();
+            engine.scene(profile.scene);engine.mix(profile.levels(h),n,SCENE_MS);publish();
         }
         lastPart=part;
         float attack=Math.min(1f,(n-resumedAt)/200f);
