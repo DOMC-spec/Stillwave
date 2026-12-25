@@ -153,13 +153,13 @@ public final class PlaybackCoreTest {
             near(p.levels(8)[0],.60f*1.04f);near(p.levels(8)[1],0);
             p.set(2,.25f);near(p.levels(8)[2],.25f);near(p.levels(22)[2],.25f);
         });
-        verify("six/eight-channel custom wake snapshots zero-extend; only requested wake soundtrack can play",()->{
+        verify("custom wake snapshots zero-extend; explicit recordings survive a zero live wake soundtrack",()->{
             MixProfile p=new MixProfile();
             for(int len:new int[]{6,8,18}){
                 float[] snapshot=new float[len];java.util.Arrays.fill(snapshot,.6f);
                 ok(p.useWake("sleep",snapshot,0));float[] out=p.levels(22);near(out[0],.6f);
                 near(out[6],0);near(out[7],0);for(int i=8;i<14;i++)near(out[i],len==18?.6f:0);
-                for(int i=14;i<18;i++)near(out[i],0);
+                for(int i=14;i<18;i++)near(out[i],len==18?.6f:0);
                 ok(p.useWake("sleep",snapshot,.35f));near(p.levels(22)[7],.35f);
             }
         });

@@ -45,12 +45,11 @@ final class MixProfile {
         }
         return false;
     }
-    /** A scheduled wake snapshots its own music amount; never inherit a live sleep soundtrack. */
+    /** Only the two live scores implement the wake soundtrack control. Explicit recorded layers stay selected. */
     boolean useWake(String id,float[] custom,float wakeMusic){
         if(!valid(wakeMusic))return false;
         if(!(custom==null?usePreset(id,true):apply(id,custom)))return false;
         set(SLEEP_MUSIC,0);set(WAKE_MUSIC,wakeMusic);
-        for(int i=RECORDED_SLEEP;i<=WAKE_RECORDING;i++)set(i,0);
         return true;
     }
     boolean apply(String id,float[] value){
