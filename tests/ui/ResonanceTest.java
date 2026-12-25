@@ -84,8 +84,52 @@ final class ResonanceTest {
                 check(bounds.getMinY()>=439.99&&bounds.getMaxY()<=520.01,"narrow safe strip must contain full body");}
         }
     }
+    static void approvedBalance(){
+        // Opaque-pixel extrema measured on the owner's «Баланс» 540×1200 preview.
+        // Continuous, antialiased path edges lie just outside those pixels.
+        int[][] boxes={{53,191,328,412},{296,187,400,291},{343,345,474,459},{30,450,154,586},
+                {176,474,386,692},{374,567,480,678},{54,731,237,912},{283,796,448,966},
+                {48,986,138,1061},{180,1000,267,1112},{388,1008,480,1122}};
+        ResonanceField r=new ResonanceField();Ink ink=new Ink();r.insets(8,150,8,35);
+        for(int i=0;i<30;i++)r.advance(1f/30,.26f,.42f,.20f,.30f);
+        r.draw(ink,540,1200);check(ink.count==boxes.length,"all approved silhouettes present");
+        for(int i=0;i<boxes.length;i++){
+            int[] g=boxes[i];Rectangle2D b=ink.box(i);
+            check(Math.abs(b.getMinX()-g[0])<2&&Math.abs(b.getMinY()-g[1])<2&&
+                    Math.abs(b.getMaxX()-(g[2]+1))<2&&Math.abs(b.getMaxY()-(g[3]+1))<2,"balanced preview body "+i);
+        }
+    }
+    static void responsiveBalance(){
+        int[][] cases={{540,1200,8,150,8,35},{390,844,8,54,8,66},{540,960,0,0,0,0},
+                {844,390,8,80,10,40},{640,220,8,83,12,70},{540,960,0,440,0,440},
+                {300,300,10,100,10,40},{490,530,80,105,6,40}};
+        for(int[] f:cases){
+            ResonanceField r=new ResonanceField();Ink ink=new Ink();r.insets(f[2],f[3],f[4],f[5]);
+            for(int k=0;k<180;k++){
+                if(k>0)r.advance(.09f,1,1,1,1);
+                r.draw(ink,f[0],f[1]);
+                for(int i=0;i<11;i++){
+                    Path2D.Float p=ink.forms[i];Rectangle2D b=ink.box(i);
+                    check(b.getMinX()>=f[2]-.01&&b.getMinY()>=f[3]-.01&&b.getMaxX()<=f[0]-f[4]+.01&&
+                            b.getMaxY()<=f[1]-f[5]+.01,"complete silhouette inside safe window");
+                    float[] c=center(p);check(r.hit(c[0],c[1])==i,"every resting body independently hittable");
+                    if(k%7!=0)continue;
+                    // Sample the painted interior, not the bounding box; occasional edge
+                    // contact is intentional, prolonged stacking/occlusion is not.
+                    int inside=0,hidden=0;
+                    for(int u=0;u<11;u++)for(int v=0;v<11;v++){
+                        double x=b.getMinX()+b.getWidth()*(u+.5)/11,y=b.getMinY()+b.getHeight()*(v+.5)/11;
+                        if(!p.contains(x,y))continue;
+                        inside++;
+                        for(int j=i+1;j<11;j++)if(ink.forms[j].contains(x,y)){hidden++;break;}
+                    }
+                    check(inside>0&&hidden<=.20*inside,"at least 80% of each sampled silhouette visible");
+                }
+            }
+        }
+    }
     public static void main(String[] args) throws Exception {
-        oppositeTorqueAndRegrab();safetyOnBadInputAndInsets();
+        approvedBalance();responsiveBalance();oppositeTorqueAndRegrab();safetyOnBadInputAndInsets();
         check(ImmersionStyle.saved(null,null)==ImmersionStyle.RESONANCE&&ImmersionStyle.saved(null,false)==ImmersionStyle.CLOTH&&ImmersionStyle.saved(null,true)==ImmersionStyle.PRINT,"unset vs explicitly stored legacy preference");
         check(ImmersionStyle.saved("resonance",true)==ImmersionStyle.RESONANCE&&ImmersionStyle.saved("print",false)==ImmersionStyle.PRINT&&ImmersionStyle.saved("cloth",true)==ImmersionStyle.CLOTH,"new style overrides legacy");
 
@@ -179,6 +223,6 @@ final class ResonanceTest {
             for(int i=0;i<11;i++){Rectangle2D b=ink.box(i);
                 check(b.getMinX()>=7.99&&b.getMaxX()<=628.01&&b.getMinY()>=82.99&&b.getMaxY()<=150.01,"controls and bottom hint reachable in small window");}
         }
-        System.out.println("PASS: migration, independent grip/torque/spring/rotation/reset, spectral reaction, night, wave and constrained viewport");
+        System.out.println("PASS: approved balance, full safe bounds and independent hits across 8 viewports × 180 frames; migration, independent grip/torque/spring/rotation/reset, spectral reaction, night, wave and constrained viewport");
     }
 }

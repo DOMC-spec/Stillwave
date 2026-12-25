@@ -11,6 +11,9 @@ final class ResonanceField {
         {270,390,69,2,1},{444,430,18,0,0},{148,535,42,3,5},{354,562,58,0,0},
         {83,633,18,4,2},{243,651,27,1,3},{450,665,18,2,1}
     };
+    // Visual size only: use the original radius for motion and audio-band selection.
+    // Order matches the approved «Баланс» rendering, including its six larger satellites.
+    private static final float[] VISUAL_SCALE={1.5f,2.45f,1.5f,2.25f,1.5f,2.6f,1.83f,1.5f,2.6f,1.5f,2.6f};
     private static final double TAU=2*Math.PI;
     private static final double[] COS=new double[POINTS],SIN=COS.clone();
     private static final double[][] PETALS=new double[7][POINTS];
@@ -209,9 +212,20 @@ final class ResonanceField {
         boolean wide=w>h;
         if(width!=w||height!=h)resetPhysics();
         width=w;height=h;
-        // Never clip a whole body in an unusually short split-screen or behind the controls.
-        float unit=Math.min(Math.min(w,h)/REF_W, Math.max(0,Math.min(
-                w-insetLeft-insetRight,h-insetTop-insetBottom))/300f);
+        // Keep the approved 540×1200 portrait anchors unchanged within its design
+        // margins; in a smaller usable window compress the field, not individual
+        // centers against the same edge. In landscape the reference rotates
+        // in screen coordinates (x = v, y = 1-u), but system insets remain physical.
+        float shortMargin=.03f,lead=.14f,trail=.08f;
+        float nominalL=wide?lead:shortMargin,nominalR=wide?trail:shortMargin;
+        float nominalT=wide?shortMargin:lead,nominalB=wide?shortMargin:trail;
+        float trimL=Math.max(0,insetLeft-w*nominalL),trimR=Math.max(0,insetRight-w*nominalR);
+        float trimT=Math.max(0,insetTop-h*nominalT),trimB=Math.max(0,insetBottom-h*nominalB);
+        float stageW=Math.max(0,w-(trimL+trimR)/(1-nominalL-nominalR));
+        float stageH=Math.max(0,h-(trimT+trimB)/(1-nominalT-nominalB));
+        float originX=trimL+(w-stageW)*nominalL,originY=trimT+(h-stageH)*nominalT;
+        // Tight long axes leave less room between rows. Limit radius and drift together.
+        float unit=Math.min((wide?stageH:stageW)/REF_W,(wide?stageW:stageH)/1100f);
         double fx=270+108*Math.sin(angle),fy=444+135*Math.cos(angle);
         float amp=calm*(night?.27f:1);
         float waveX=(wide?waveV:waveU)*w,waveY=(wide?1-waveU:waveV)*h;
@@ -221,20 +235,21 @@ final class ResonanceField {
             // The approved asymmetric spacing now occupies the native artwork rather than
             // retaining the video mockup's large empty footer.
             float ax=spec[0]/REF_W,ay=.19f+.70f*(spec[1]-208)/457f;
+            float anchorX=originX+(wide?ay:ax)*stageW,anchorY=originY+(wide?1-ax:ay)*stageH;
             double phase=4*angle-rho*.026+i*.11,c=Math.cos(phase),s=Math.sin(phase),wave=(1+c)*.5;
             double drift=9+19*(1-Math.min(1,r0/70.0));
             float u=(float)((drift*Math.sin(2*angle+i*1.72)+11*s*dx/Math.max(1,rho))*unit);
             float v=(float)((drift*.7*Math.cos(2*angle-i*.89)+11*s*dy/Math.max(1,rho))*unit);
             ox[i]=(wide?v:u)*amp;oy[i]=(wide?-u:v)*amp;
             if(waveAge<WAVE_END&&unit>0){
-                double rx=(wide?ay:ax)*w+ox[i]-waveX,ry=(wide?1-ax:ay)*h+oy[i]-waveY;
+                double rx=anchorX+ox[i]-waveX,ry=anchorY+oy[i]-waveY;
                 double dist=Math.hypot(rx,ry),q=(dist/unit-275*waveAge)/54;
                 double push=amp*unit*21*Math.exp(-q*q)*(1-waveAge/WAVE_END)/Math.max(1,dist);
                 ox[i]+=rx*push;oy[i]+=ry*push;
             }
             // Large bodies swell to bass; small pieces respond to the high attack. Fixed colors never strobe.
             double pulse=(r0>=40?.115*bass+.09*attacks.beat():.085*treble+.12*attacks.note());
-            double r=r0*unit*(.96+amp*(-.11+.22*wave+pulse))*(1+amp*.04*Math.sin(angle+i));
+            double r=r0*unit*VISUAL_SCALE[i]*(.96+amp*(-.11+.22*wave+pulse))*(1+amp*.04*Math.sin(angle+i));
             double phi=amp*(.55*s+.27*treble*Math.sin(i+.4))+i*.53-(wide?Math.PI/2:0);
             restPhi[i]=(float)phi;
             Body b=bodies[i];
@@ -267,8 +282,8 @@ final class ResonanceField {
                 left[i]=Math.min(left[i],dxp);right[i]=Math.max(right[i],dxp);
                 top[i]=Math.min(top[i],dyp);bottom[i]=Math.max(bottom[i],dyp);
             }
-            restX[i]=bound((wide?ay:ax)*w+ox[i],insetLeft-restL,w-insetRight-restR);
-            restY[i]=bound((wide?1-ax:ay)*h+oy[i],insetTop-restT,h-insetBottom-restB);
+            restX[i]=bound(anchorX+ox[i],insetLeft-restL,w-insetRight-restR);
+            restY[i]=bound(anchorY+oy[i],insetTop-restT,h-insetBottom-restB);
             float x=cx[i]=bound(held==i?heldX:restX[i]+b.x,insetLeft-left[i],w-insetRight-right[i]);
             float y=cy[i]=bound(held==i?heldY:restY[i]+b.y,insetTop-top[i],h-insetBottom-bottom[i]);
             if(held==i){heldX=x;heldY=y;b.x=x-restX[i];b.y=y-restY[i];}
