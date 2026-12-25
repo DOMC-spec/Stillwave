@@ -11,7 +11,7 @@ final class MusicStream {
         int write(short[] samples,int offset,int length);
     }
 
-    private final EndlessScore score;
+    private final SceneScore score;
     private final Factory factory;
     private final Runnable error;
     private Thread worker;
@@ -20,9 +20,9 @@ final class MusicStream {
     private float level;
 
     MusicStream(long seed,boolean wake,Factory factory,Runnable error){
-        score=new EndlessScore(seed,wake);this.factory=factory;this.error=error;
+        score=new SceneScore(seed,wake);this.factory=factory;this.error=error;
     }
-    void scene(String id){score.scene(id);}
+    void scene(String id,boolean deepSleep){score.scene(id,deepSleep);}
     synchronized void gain(float value){
         if(closed||value==level)return;
         if(!(value>=0&&value<=1))throw new IllegalArgumentException("Invalid music volume");
