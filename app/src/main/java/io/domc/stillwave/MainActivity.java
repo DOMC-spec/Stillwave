@@ -309,6 +309,8 @@ public final class MainActivity extends Activity {
                 preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
                 text(planned,alarmPreviewText(preview[0],true));return;
             }
+            if(service==null){text(planned,"Проигрыватель ещё подключается. Попробуй снова.");return;}
+            if(service.snapshot().masterVolume==0f){text(planned,"Общая громкость Stillwave 0%. Подними её в настройках, чтобы будильник было слышно.");return;}
             int id=scenes.getSelectedItemPosition(),targetGain=gain.getProgress();
             if(AlarmScheduler.scheduleAt(this,preview[0],IDS[id],targetGain/100f,music.getProgress()/100f)){
                 ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music.getProgress()).apply();
@@ -343,16 +345,38 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Закрыть",null).show();
     }
     private void showSettings(){
-        final int[] choice={MixerPresentation.isPad(ui)?1:0};
-        String[] options={"Подробный — все уровни отдельно","Баланс — двумерный регулятор"};
-        dialog("Настройки · Вид микшера").setSingleChoiceItems(options,choice[0],(a,i)->choice[0]=i)
-            .setNegativeButton("Отмена",null).setNeutralButton("О приложении",(a,i)->showAbout())
-            .setPositiveButton("Готово",(a,i)->{
-                boolean next=choice[0]==1;
-                if(next!=MixerPresentation.isPad(ui)){
-                    MixerPresentation.setPad(ui,next);scrollPositions[tab]=scroll.getScrollY();build();
-                }
-            }).show();
+        final boolean wasPad=MixerPresentation.isPad(ui);
+        LinearLayout form=fields();add(form,eyebrow("ВИД МИКШЕРА"));gap(form,5);
+        RadioGroup choices=new RadioGroup(this);choices.setOrientation(RadioGroup.VERTICAL);
+        RadioButton detailed=new RadioButton(this),balance=new RadioButton(this);
+        RadioButton[] options={detailed,balance};String[] titles={"Подробный — все уровни отдельно","Баланс — двумерный регулятор"};
+        for(int i=0;i<options.length;i++){RadioButton option=options[i];option.setId(View.generateViewId());option.setText(titles[i]);option.setTextColor(color(R.color.sw_on_surface));option.setTextSize(15);option.setMinHeight(d(48));choices.addView(option,new RadioGroup.LayoutParams(FULL,WR));}
+        add(form,choices);choices.check(wasPad?balance.getId():detailed.getId());
+        choices.setOnCheckedChangeListener((g,id)->MixerPresentation.setPad(ui,id==balance.getId()));
+        gap(form,14);add(form,eyebrow("ВОСПРОИЗВЕДЕНИЕ"));gap(form,6);
+        LinearLayout sharing=row();TextView name=tx("Совместное воспроизведение",16,color(R.color.sw_on_surface),true);weight(sharing,name,WR);
+        Switch concurrent=new Switch(this);concurrent.setTrackTintList(null);concurrent.setThumbTintList(null);concurrent.setTrackResource(R.drawable.sw_switch_track);concurrent.setThumbResource(R.drawable.sw_switch_thumb);concurrent.setSplitTrack(false);concurrent.setSwitchMinWidth(d(52));concurrent.setMinimumHeight(d(48));concurrent.setContentDescription("Совместное воспроизведение с другими приложениями");sharing.addView(concurrent,lp(WR,WR));add(form,sharing);
+        add(form,tx("Можно слушать вместе с музыкой или видео. Во время звонков Android может приглушить звук. Отключение наушников всё равно ставит Stillwave на паузу.",13,color(R.color.sw_muted),false));gap(form,16);
+        TextView masterLabel=tx("",16,color(R.color.sw_on_surface),true);add(form,masterLabel);
+        MaterialSlider master=new MaterialSlider(this,color(R.color.sw_primary));master.setMax(100);master.setContentDescription("Общая громкость Stillwave");add(form,master);
+        TextView masterHint=tx("",13,color(R.color.sw_muted),false);add(form,masterHint);
+        PlaybackService.State state=service==null?null:service.snapshot();
+        concurrent.setEnabled(state!=null);master.setEnabled(state!=null);
+        concurrent.setChecked(state!=null&&state.sharedAudio);master.setProgress(state==null?100:Math.round(state.masterVolume*100));
+        updateMasterText(masterLabel,masterHint,master.getProgress());
+        if(state==null)text(masterHint,"Проигрыватель ещё подключается. Открой настройки ещё раз.");
+        concurrent.setOnCheckedChangeListener((v,on)->{if(service!=null){service.setSharedAudio(on);String error=service.snapshot().error;if(error!=null&&!error.isEmpty())toast(error);refresh();}});
+        master.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&service!=null){service.setMasterVolume(progress/100f);updateMasterText(masterLabel,masterHint,progress);refresh();}}
+            public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
+        });
+        AlertDialog settings=dialog("Настройки").setView(scrollForm(form)).setNeutralButton("О приложении",(a,i)->showAbout()).setPositiveButton("Готово",null).create();
+        settings.setOnDismissListener(a->{if(wasPad!=MixerPresentation.isPad(ui)){scrollPositions[tab]=scroll.getScrollY();build();}});settings.show();
+    }
+    private void updateMasterText(TextView label,TextView hint,int progress){
+        text(label,"Громкость Stillwave · "+progress+"%");
+        text(hint,progress==0?"Внимание: при 0% не будет слышно и будильник Stillwave. Громкость телефона не изменяется.":"Меняет только звук Stillwave, включая пробуждение. Не меняет системную громкость.");
+        hint.setTextColor(color(progress==0?R.color.sw_primary:R.color.sw_muted));
     }
     private void showAbout(){
         dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация учитывает только местное время. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();
