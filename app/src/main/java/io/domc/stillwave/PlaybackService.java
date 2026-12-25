@@ -235,9 +235,9 @@ public final class PlaybackService extends Service {
         int h=hour();float[] before=profile.levels(h);
         boolean active=inWalk()||inFocus();
         boolean envChanged=!active&&profile.setEnvironmentBalance(x,h);
-        boolean musicChanged=Math.abs(y-before[MixProfile.SLEEP_MUSIC])>=.0001f;
+        boolean musicChanged=MixProfile.axisChanged(before[MixProfile.SLEEP_MUSIC],y);
         if(musicChanged)profile.set(MixProfile.SLEEP_MUSIC,y);
-        if(active&&Math.abs(x-rhythm())>=.0001f)setRhythm(x);
+        if(active&&MixProfile.axisChanged(rhythm(),x))setRhythm(x);
         if(!envChanged&&!musicChanged)return;
         error="";long n=now(),duration=playing?SLIDER_MS:0;
         float[] levels=profile.levels(h);
