@@ -27,7 +27,7 @@ final class BalanceMixerView extends LinearLayout {
         void layer(int channel,float level);
         boolean isCurrent(long revision);
     }
-    private static final String[] SHORT={"Белый шум","Океан","Музыка сна","Музыка пробуждения"};
+    private static final String[] SHORT={"Белый шум","Океан","Музыка сцены","Музыка пробуждения"};
     private static final String[] FULL={LayerLabels.title("white_noise"),LayerLabels.title("ocean"),LayerLabels.title("sleep_music"),LayerLabels.title("wake_music")};
     private final Listener listener;
     private final BalanceAxes axes=new BalanceAxes();

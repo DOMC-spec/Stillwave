@@ -11,7 +11,7 @@ final class LayerLabels {
             case "wind":return "Ветер";
             case "white_noise":return "Белый шум";
             case "brown_noise":return "Коричневый шум";
-            case "sleep_music":return "Музыка для сна · генератор";
+            case "sleep_music":return "Музыка сцены · генератор";
             case "wake_music":return "Музыка пробуждения · генератор";
             case "pink_noise":return "Розовый шум";
             case "storm":return "Гроза";

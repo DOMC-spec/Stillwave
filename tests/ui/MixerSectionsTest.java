@@ -5,6 +5,7 @@ public final class MixerSectionsTest {
     private static void yes(boolean condition,String message){if(!condition)throw new AssertionError(message);}
     public static void main(String[] args){
         MixerSections model=new MixerSections();int mask=0;int[] counts=new int[MixerSections.NAMES.length];
+        yes(model.activeOnly,"The first view exposes audible lanes rather than a wall of sliders");model.activeOnly=false;
         for(String key:MixProfile.KEYS){
             int group=MixerSections.group(key);counts[group]++;
             yes(!model.expanded(group),"All groups start closed");mask|=1<<group;

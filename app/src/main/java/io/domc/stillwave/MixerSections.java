@@ -4,7 +4,7 @@ package io.domc.stillwave;
 final class MixerSections {
     static final String[] NAMES={"Генераторы музыки","Записи музыки","Вода и погода","Лес и камин","Цветные шумы"};
     private static final int ALL=(1<<NAMES.length)-1;
-    boolean activeOnly;
+    boolean activeOnly=true;
     int allOpen,activeOpen=ALL;
     static int group(String key){
         switch(key){

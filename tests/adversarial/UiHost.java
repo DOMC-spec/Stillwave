@@ -28,10 +28,10 @@ public class UiHost {
  static void exact(){
     State s=new State();s.gains=new float[]{.15f,.35f,.48f,.19f};s.refresh();
     for(int i=0;i<100;i++)s.refresh();ck(s.edits==0,"refresh mutated");
-    read(s,"Белый шум","15%");read(s,"Океан","35%");read(s,"Музыка сна","48%");read(s,"Музыка пробуждения","19%");
+    read(s,"Белый шум","15%");read(s,"Океан","35%");read(s,"Музыка сцены","48%");read(s,"Музыка пробуждения","19%");
     ck(sliders(s).isEmpty(),"precision controls not collapsed");ck(pad(s).performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null),"A11y open");
     List<SeekBar> sliders=sliders(s);ck(sliders.size()==4&&s.edits==0,"four controls without write");
-    String[] names={"Белый шум","Океан","Музыка для сна · генератор","Музыка пробуждения · генератор"};
+    String[] names={"Белый шум","Океан","Музыка сцены · генератор","Музыка пробуждения · генератор"};
     int[] start={15,35,48,19};
     for(int i=0;i<4;i++){SeekBar b=sliders.get(i);ck(b.getContentDescription().contains(names[i]),"accessible layer name");ck(b.getProgress()==start[i],"wrong initial progress");
        float[] old=s.gains.clone();b.simStart();b.simUser(0);b.simStop();ck(s.gains[i]==0,"0 is mute");for(int j=0;j<4;j++)if(j!=i)ck(s.gains[j]==old[j],"precision slider changed another layer");}

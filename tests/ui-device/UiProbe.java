@@ -23,7 +23,7 @@ public final class UiProbe extends Instrumentation {
     private Activity activity;
     private Throwable failed;
     private int captions;
-    private final String[] faders={"Белый шум","Океан","Музыка для сна · генератор","Музыка пробуждения · генератор"};
+    private final String[] faders={"Белый шум","Океан","Музыка сцены · генератор","Музыка пробуждения · генератор"};
     private final int[] levels=new int[4];
 
     @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
@@ -35,7 +35,7 @@ public final class UiProbe extends Instrumentation {
             activity=startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             idle(()->tap("Сцена"));
             idle(()->{
-                for(String label:new String[]{"Фокус","Отдых","Сон","Природа"})caption("Сцена: "+label,label);
+                for(String label:new String[]{"Фокус","Отдых","Сон","Природа","Прогулка"})caption("Сцена: "+label,label);
                 for(String label:new String[]{"Сцена","Микшер","Таймеры"})caption(label,label);
                 TextView selected=(TextView)find(button("Сцена"),"Сцена",true);
                 require(selected.getCurrentTextColor()==token("sw_secondary"),"Selected tab color mismatches app token");
@@ -44,6 +44,7 @@ public final class UiProbe extends Instrumentation {
                     require(token("sw_secondary")==c.getColor(android.R.color.system_accent3_200),"Secondary ignores current system palette");
                 }
             });
+            awaitService();checkActivityProfile();
             idle(()->tap("Погружение"));
             idle(()->{
                 View exit=find(activity.getWindow().getDecorView(),"Выйти из погружения",false);
@@ -59,7 +60,7 @@ public final class UiProbe extends Instrumentation {
                 SeekBar slider=firstSlider(activity.getWindow().getDecorView());
                 require(slider!=null,"No accessible native slider on default list mixer");
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Detailed mixer omitted layers");
-                String[] required={"Музыка для сна · генератор","Музыка пробуждения · генератор","Тихие окна · запись","За окном светает · запись"};
+                String[] required={"Музыка сцены · генератор","Музыка пробуждения · генератор","Тихие окна · запись","За окном светает · запись"};
                 for(String label:required){View layer=find(activity.getWindow().getDecorView(),"Громкость: "+label,false);require(layer instanceof SeekBar&&layer.isEnabled(),"Layer missing or disabled: "+label);}
                 require(slider.isFocusable()&&slider.getContentDescription()!=null,"Slider lost accessibility label or keyboard focus");
                 // Real draw: inspect high above the track, where only the narrow bar should be ink.
@@ -93,7 +94,7 @@ public final class UiProbe extends Instrumentation {
             idle(()->{
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
             });
-            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, Sleep profile selection without play, 18 detailed ranges, 4 edge readouts and 4 precise ranges, system colors and M3 handle.\n");
+            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, 4 edge readouts and 4 precise ranges, system colors and M3 handle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable cause){
             Bundle result=new Bundle();result.putString("stream","\nFAIL: "+cause+"\n");
@@ -109,17 +110,56 @@ public final class UiProbe extends Instrumentation {
     private void awaitService(){
         long end=SystemClock.uptimeMillis()+4000;boolean[] ready={false};
         do{
-            idle(()->{SeekBar v=firstSlider(activity.getWindow().getDecorView());ready[0]=v!=null&&v.isEnabled();});
+            idle(()->{View v=find(activity.getWindow().getDecorView(),"Слушать",false);ready[0]=v!=null&&v.isEnabled();});
             if(ready[0])return;
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Playback service did not bind");
     }
+    private void change(SeekBar slider,int target){
+        Bundle args=new Bundle();args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target);
+        require(slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args),"Accessible range ignored "+target);
+    }
+    private void checkActivityProfile(){
+        View tree=activity.getWindow().getDecorView();
+        String tempo="Ручной темп, ударов в минуту",style="Lo-fi вместо минимал-техно",step="Подстраивать темп под шаг";
+        int[] prior=new int[3];boolean[] lofi=new boolean[2];
+        idle(()->{
+            SeekBar f=(SeekBar)prefix(tree,"Ритм: ",false);android.widget.Switch opt=(android.widget.Switch)find(tree,style,false);
+            require(f!=null&&f.isShown()&&!find(tree,step,false).isShown(),"Focus panel/sensor separation");
+            prior[0]=f.getProgress();lofi[0]=opt.isChecked();change(f,prior[0]==34?35:34);opt.performClick();
+            require(button("Слушать").isEnabled(),"Focus controls started playback");tap("Сцена: Прогулка");
+        });
+        idle(()->{
+            SeekBar rhythm=(SeekBar)prefix(tree,"Ритм: ",false),bpm=(SeekBar)find(tree,tempo,false);
+            android.widget.Switch opt=(android.widget.Switch)find(tree,style,false),sync=(android.widget.Switch)find(tree,step,false);
+            require(bpm.isShown()&&bpm.getMin()==55&&bpm.getMax()==160,"Walk manual tempo range");
+            require(sync!=null&&sync.isShown()&&!sync.isChecked(),"Walk shouldn't opt in to motion tracking");
+            require(activity.hasWindowFocus(),"Scene selection opened an unexpected dialog");
+            prior[1]=rhythm.getProgress();prior[2]=bpm.getProgress();lofi[1]=opt.isChecked();
+            change(rhythm,prior[1]==68?69:68);change(bpm,prior[2]==120?121:120);opt.performClick();
+            require(button("Слушать").isEnabled(),"Walk settings started playback");
+            tap("Сцена: Фокус");
+        });
+        idle(()->{
+            SeekBar rhythm=(SeekBar)prefix(tree,"Ритм: ",false);android.widget.Switch opt=(android.widget.Switch)find(tree,style,false);
+            require(rhythm.getProgress()==(prior[0]==34?35:34)&&opt.isChecked()!=lofi[0],"Walk changed Focus settings");
+            change(rhythm,prior[0]);opt.performClick();tap("Сцена: Прогулка");
+        });
+        idle(()->{
+            SeekBar rhythm=(SeekBar)prefix(tree,"Ритм: ",false),bpm=(SeekBar)find(tree,tempo,false);
+            android.widget.Switch opt=(android.widget.Switch)find(tree,style,false);
+            require(rhythm.getProgress()==(prior[1]==68?69:68)&&bpm.getProgress()==(prior[2]==120?121:120)&&opt.isChecked()!=lofi[1],"Walk values didn't survive scene roundtrip");
+            change(rhythm,prior[1]);change(bpm,prior[2]);opt.performClick();tap("Сцена: Фокус");
+        });
+    }
     private void checkGroups(){
         String[] groups={"Генераторы музыки","Записи музыки","Вода и погода","Лес и камин","Цветные шумы"};
         View root=activity.getWindow().getDecorView();
         idle(()->{
-            require(visibleSliders(root)==0,"Categories should start collapsed");
+            android.widget.Switch only=(android.widget.Switch)find(root,"Только включённые",false);
+            require(only.isChecked()&&visibleSliders(root)>0&&visibleSliders(root)<18,"First visit should expose only audible lanes");
+            only.performClick();require(visibleSliders(root)==0,"All-layers view should start collapsed");
             for(String group:groups){
                 View header=prefix(root,group+". ",false);
                 require(header!=null&&header.isShown()&&header.performClick(),"Category cannot expand: "+group);
@@ -199,7 +239,7 @@ public final class UiProbe extends Instrumentation {
         View field=prefix(tree,"Поле баланса.",false);
         require(field!=null&&Math.abs(field.getWidth()-field.getHeight())<=1&&field.getWidth()>=dp(96),"XY field is not usable/square");
         int[] p=position(field);
-        String[] edges={"Белый шум","Океан","Музыка сна","Музыка пробуждения"};
+        String[] edges={"Белый шум","Океан","Музыка сцены","Музыка пробуждения"};
         for(int i=0;i<edges.length;i++){
             TextView t=(TextView)prefix(tree,edges[i]+"\n",true);require(t!=null,"Missing edge: "+edges[i]);
             Layout l=t.getLayout();require(l!=null&&l.getLineCount()>0&&l.getLineEnd(l.getLineCount()-1)==t.length(),"Cut-off edge: "+edges[i]);

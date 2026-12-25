@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
         if(state!=null){pendingStepPermission=state.getBoolean("stepPrompt");applyStepGrant=state.getBoolean("applyStepGrant");stepRequestRevision=state.getLong("stepRevision");
-            sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly"));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
+            sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         getWindow().setStatusBarColor(0x00000000);getWindow().setNavigationBarColor(0x00000000);
@@ -304,7 +304,7 @@ public final class MainActivity extends Activity {
     }
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
-        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка для сна и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Открой категорию или оставь только включённые слои. Ноль выключает звук отдельного слоя.");
+        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка сцены и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Открой категорию или оставь только включённые слои. Ноль выключает звук отдельного слоя.");
         addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
@@ -385,7 +385,7 @@ public final class MainActivity extends Activity {
         if(!range.equals(rhythmSlider.getContentDescription()))rhythmSlider.setContentDescription(range);
         lofiSwitch.setChecked(s.lofi);walkPanel.setVisibility(walkingScene?View.VISIBLE:View.GONE);
         boolean silent=s.levels[MixProfile.SLEEP_MUSIC]<=0;musicHint.setVisibility(silent?View.VISIBLE:View.GONE);
-        if(silent)text(musicHint,"Музыкальный слой выключен. Добавь «Музыка для сна · генератор» в микшере, чтобы услышать ритм.");
+        if(silent)text(musicHint,"Музыкальный слой выключен. Подними «Музыка сцены · генератор» в микшере, чтобы услышать ритм.");
         if(walkingScene){
             text(manualLabel,manualText(manualSlider.getProgress()));stepSwitch.setChecked(s.walkSync||pendingStepPermission);
             stepSwitch.setEnabled(!pendingStepPermission&&(s.walkSync||s.stepAvailable||stepHardware));
@@ -469,8 +469,8 @@ public final class MainActivity extends Activity {
             SeekBar s=new MaterialSlider(this,color(i%2==0?R.color.sw_primary:R.color.sw_secondary));s.setMax(100);s.setContentDescription("Громкость: "+title);sliders[i]=s;
             final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 private PlaybackService source;private long revision;private boolean dragging;
-                private boolean valid(){return s.isEnabled()&&available[n]&&service!=null&&(!dragging||(source==service&&revision==service.snapshot().mixRevision));}
-                public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&valid()){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
+                private boolean valid(){return sliders[n]==s&&s.isShown()&&s.isEnabled()&&available[n]&&service!=null&&(!dragging||(source==service&&revision==service.snapshot().mixRevision));}
+                public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&valid()){text(percents[n],v+"%");service.setLevel(n,v/100f);if(!dragging)refresh();}}
                 public void onStartTrackingTouch(SeekBar s){trackingLayer[n]=true;dragging=true;source=service;revision=service==null?Long.MIN_VALUE:service.snapshot().mixRevision;}
                 public void onStopTrackingTouch(SeekBar s){if(valid()&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);trackingLayer[n]=false;dragging=false;source=null;refresh();}});
             add(sheet,s);
@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
             if(s==null||!available[i]){sliders[i].setEnabled(false);text(percents[i],!available[i]?"Нет файла":"—");continue;}
-            if(!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
+            if(!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p==0&&s.levels[i]>0?"<1%":p+"%");}
             sliders[i].setEnabled(true);
         }
         refreshSections(s);
