@@ -21,6 +21,14 @@ public final class PlaybackCoreTest {
             ok(p.useWake("focus",null,0));near(p.levels(8)[7],0);ok(!p.useWake("sleep",null,Float.NaN));ok(p.scene.equals("focus"));
             p.select("nature",true);near(p.levels(8)[7],0);
         });
+        verify("XY music axis scales both beds proportionally, mutes both exactly and restores the current role",()->{
+            MixProfile p=new MixProfile();p.set(6,.30f);p.set(7,.60f);float nature=p.baseLevels()[0];
+            ok(p.setMusicBalance(.4f,false,12));near(p.levels(12)[6],.2f);near(p.levels(12)[7],.4f);
+            ok(p.setMusicBalance(0,false,12));near(p.levels(12)[6],0);near(p.levels(12)[7],0);
+            ok(p.setMusicBalance(.5f,false,12));near(p.levels(12)[6],.5f);near(p.levels(12)[7],0);
+            ok(p.setMusicBalance(0,true,12));ok(p.setMusicBalance(.7f,true,12));near(p.levels(12)[6],0);near(p.levels(12)[7],.7f);
+            ok(!p.setMusicBalance(Float.NaN,true,12));near(p.levels(12)[7],.7f);near(p.baseLevels()[0],nature);
+        });
         verify("4 s transition starts at current audible mix, including on interruption",()->{
             GainRamp r=new GainRamp(2);
             r.to(new float[]{1,0},0,0);

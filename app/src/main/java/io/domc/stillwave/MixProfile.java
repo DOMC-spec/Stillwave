@@ -48,6 +48,18 @@ final class MixProfile {
     }
     static boolean valid(float v){return !Float.isNaN(v)&&v>=0&&v<=1;}
     boolean set(int i,float v){if(i<0||i>=manual.length||!valid(v))return false;manual[i]=v;return true;}
+    /** Group control changes only the soundtrack layers; relative levels survive nonzero edits. */
+    boolean setMusicBalance(float level,boolean waking,int hour){
+        if(!valid(level))return false;
+        float[] current=levels(hour);float sleep=current[SLEEP_MUSIC],wake=current[WAKE_MUSIC];
+        float top=Math.max(sleep,wake);
+        if(top==0f){set(SLEEP_MUSIC,waking?0f:level);set(WAKE_MUSIC,waking?level:0f);}
+        else{
+            set(SLEEP_MUSIC,Math.min(1f,(sleep/top)*level));
+            set(WAKE_MUSIC,Math.min(1f,(wake/top)*level));
+        }
+        return true;
+    }
     float[] baseLevels(){
         float[] out=base.clone();for(int i=0;i<out.length;i++)if(!Float.isNaN(manual[i]))out[i]=manual[i];
         return out;

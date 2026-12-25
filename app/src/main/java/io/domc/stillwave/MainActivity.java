@@ -210,7 +210,8 @@ public final class MainActivity extends Activity {
         if(!padMode){addMixerSliders();return;}
         balanceMixer=new BalanceMixerView(this,new BalanceMixerView.Listener(){
             public void noise(float white,float ocean){if(service!=null)service.setNoiseBalance(white,ocean);}
-            public void music(float level){if(service!=null){PlaybackService.State state=service.snapshot();service.setLevel(state.waking?MixProfile.WAKE_MUSIC:MixProfile.SLEEP_MUSIC,level);}}
+            public void music(float level){if(service!=null)service.setMusicBalance(level);}
+            public boolean isCurrent(long revision){return service!=null&&service.snapshot().mixRevision==revision;}
         });
         add(body,balanceMixer);
     }
@@ -219,8 +220,12 @@ public final class MainActivity extends Activity {
             int resource=getResources().getIdentifier(PlaybackService.KEYS[i],"raw",getPackageName());if(resource==0)continue;count++;
             LinearLayout label=row();TextView name=tx(LAYERS[i],16,color(R.color.sw_on_surface),true);weight(label,name,WR);percents[i]=tx("0%",14,color(R.color.sw_secondary),true);label.addView(percents[i]);add(sheet,label);
             SeekBar s=new MaterialSlider(this,color(i%2==0?R.color.sw_primary:R.color.sw_secondary));s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);sliders[i]=s;
-            final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&service!=null){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
-                public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){if(service!=null&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);refresh();}});
+            final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                private PlaybackService source;private long revision;private boolean dragging;
+                private boolean valid(){return service!=null&&(!dragging||(source==service&&revision==service.snapshot().mixRevision));}
+                public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&valid()){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
+                public void onStartTrackingTouch(SeekBar s){dragging=true;source=service;revision=service==null?Long.MIN_VALUE:service.snapshot().mixRevision;}
+                public void onStopTrackingTouch(SeekBar s){if(valid()&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);dragging=false;source=null;refresh();}});
             add(sheet,s);if(i<LAYERS.length-1)gap(sheet,2);
         }if(count==0)add(sheet,tx("В этой сборке нет звуковых записей.",14,color(R.color.sw_primary),false));add(body,sheet);
     }
@@ -257,7 +262,7 @@ public final class MainActivity extends Activity {
             sliders[i].setEnabled(true);
         }
         if(balanceMixer!=null){
-            if(s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[s.waking?MixProfile.WAKE_MUSIC:MixProfile.SLEEP_MUSIC],s.waking);
+            if(s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
             balanceMixer.setEditingEnabled(s!=null);
         }
         long alarm=nextAlarm();text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+". Проверь системное разрешение перед сном.":"Нет предстоящего будильника");

@@ -33,7 +33,7 @@ public final class PlaybackService extends Service {
     private boolean playing,loading,engaged,foreground,focusHeld,waking;
     private float wakeTarget=.55f;
     private final PlayGate gate=new PlayGate();
-    private long resumedAt;
+    private long resumedAt, mixRevision;
     private int lastPart=-1;
     private final Runnable loadTimeout=()->{if(loading)fail("Не удалось подготовить записи вовремя.");};
     private String lastPhase="off",error="";
@@ -48,14 +48,14 @@ public final class PlaybackService extends Service {
         public final String scene,phase,error;
         public final boolean playing,loading,adaptive,pomodoro,waking;
         public final float[] levels,baseLevels;
-        public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs;
+        public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision;
         public final int workMinutes,breakMinutes;
         State(PlaybackService s,long n){
             scene=s.profile.scene; phase=s.timer.phase(n);error=s.error;playing=s.playing;loading=s.loading||s.gate.pending();
             adaptive=s.profile.adaptive;pomodoro=s.timer.isPomodoro();levels=s.profile.levels(hour());baseLevels=s.profile.baseLevels();
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
-            waking=s.waking;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
+            waking=s.waking;mixRevision=s.mixRevision;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
         }
     }
     public State snapshot(){return new State(this,now());}
@@ -92,11 +92,11 @@ public final class PlaybackService extends Service {
     }
     public void selectScene(String id){
         if(profile.scene.equals(id))return;
-        if(profile.select(id,true)){error="";retarget(SCENE_MS);publish();}
+        if(profile.select(id,true)){mixRevision++;error="";retarget(SCENE_MS);publish();}
     }
     public void applyMix(String scene,float[] levels){
         if(!profile.apply(scene,levels)){error="Не удалось загрузить микс: неверные уровни.";return;}
-        error="";retarget(SCENE_MS);publish();
+        mixRevision++;error="";retarget(SCENE_MS);publish();
     }
     public void setLevel(int index,float level01){
         if(profile.set(index,level01)){
@@ -110,6 +110,12 @@ public final class PlaybackService extends Service {
         engine.layer(MixProfile.WHITE_NOISE,white,at,duration);
         engine.layer(MixProfile.OCEAN,ocean,at,duration);wakeTick();
     }
+    public void setMusicBalance(float level){
+        if(!profile.setMusicBalance(level,waking,hour()))return;
+        float[] levels=profile.levels(hour());error="";long at=now(),duration=playing?SLIDER_MS:0;
+        engine.layer(MixProfile.SLEEP_MUSIC,levels[MixProfile.SLEEP_MUSIC],at,duration);
+        engine.layer(MixProfile.WAKE_MUSIC,levels[MixProfile.WAKE_MUSIC],at,duration);wakeTick();
+    }
     public void setAdaptive(boolean enabled){
         if(profile.adaptive==enabled)return;
         profile.adaptive=enabled;retarget(SCENE_MS);
@@ -121,7 +127,7 @@ public final class PlaybackService extends Service {
     public void setSleepTimer(int minutes){timer.sleep(minutes,now());lastPhase="off";wakeTick();}
     public void setPomodoro(int workMinutes,int breakMinutes){
         timer.pomodoro(workMinutes,breakMinutes,now());lastPhase=timer.phase(now());
-        if(timer.isPomodoro()){profile.select("focus",false);retarget(SCENE_MS);publish();}
+        if(timer.isPomodoro()){if(!"focus".equals(profile.scene))mixRevision++;profile.select("focus",false);retarget(SCENE_MS);publish();}
         else wakeTick();
     }
     public void clearTimers(){timer.clear(now());lastPhase="off";wakeTick();}
@@ -172,7 +178,7 @@ public final class PlaybackService extends Service {
         gate.invalidate();
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
         if(playing){engine.pause();playing=false;main.removeCallbacks(tick);}
-        profile.useWake(name,custom,music);
+        mixRevision++;profile.useWake(name,custom,music);
         timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
         waking=true;wakeTarget=goal;lastPhase="off";
         beginPlaying();
@@ -220,7 +226,7 @@ public final class PlaybackService extends Service {
     public void stopPlayback(){
         gate.invalidate();main.removeCallbacks(tick);
         main.removeCallbacks(loadTimeout);loading=false;playing=false;engaged=false;waking=false;lastPhase="off";error="";
-        engine.release();timer.stop();wakeTimer.stop();profile.clearManual();releaseSystem();
+        engine.release();timer.stop();wakeTimer.stop();profile.clearManual();mixRevision++;releaseSystem();
         media.setActive(false);updateMedia();
         stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;notices.cancel(NOTICE);if(!gate.inFlight())stopSelf();
     }
@@ -244,7 +250,7 @@ public final class PlaybackService extends Service {
         String next=timer.sceneIfPhaseChanged(lastPhase,n);
         lastPhase=timer.phase(n);
         if(next==null)return false;
-        profile.select(next,false);return true;
+        if(!next.equals(profile.scene))mixRevision++;profile.select(next,false);return true;
     }
     private void tick(){
         main.removeCallbacks(tick);if(!playing)return;

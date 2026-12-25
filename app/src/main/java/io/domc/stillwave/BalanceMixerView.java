@@ -27,6 +27,7 @@ final class BalanceMixerView extends LinearLayout {
     interface Listener {
         void noise(float white, float ocean);
         void music(float level);
+        boolean isCurrent(long revision);
     }
     private final Listener listener;
     private final BalanceAxes axes = new BalanceAxes();
@@ -36,7 +37,7 @@ final class BalanceMixerView extends LinearLayout {
     private final LinearLayout exact;
     private final Button disclosure;
     private final int surface, raised, text, muted, primary, secondary, track, marked;
-    private boolean wake;
+    private long revision=Long.MIN_VALUE;
     private String previousSummary;
 
     BalanceMixerView(Context context, Listener listener){
@@ -50,7 +51,7 @@ final class BalanceMixerView extends LinearLayout {
         setPadding(dp(16),dp(16),dp(16),dp(10));
         setBackground(shape(surface,24));
         addView(label("Баланс звука",20,text,true),line());
-        TextView hint=label("Влево — белый шум, вправо — океан. Чем выше точка, тем громче музыка.",14,muted,false);
+        TextView hint=label("Влево — белый шум, вправо — океан. Чем выше точка, тем громче обе музыкальные дорожки.",14,muted,false);
         hint.setPadding(0,dp(4),0,dp(10)); addView(hint,line());
 
         pad=new Pad(context);
@@ -83,12 +84,14 @@ final class BalanceMixerView extends LinearLayout {
         s.setKeyProgressIncrement(5); s.setLayoutDirection(LAYOUT_DIRECTION_LTR);
         s.setContentDescription(horizontal?"Баланс: 0 — белый шум, 100 — океан":"Громкость музыки");
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            private long gestureRevision=Long.MIN_VALUE;private boolean dragging;
+            private boolean valid(){return listener.isCurrent(dragging?gestureRevision:revision);}
             @Override public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
-                if(fromUser)edit(horizontal?progress:axes.x(),horizontal?axes.y():progress,horizontal,!horizontal);
+                if(fromUser&&valid())edit(horizontal?progress:axes.x(),horizontal?axes.y():progress,horizontal,!horizontal);
             }
-            @Override public void onStartTrackingTouch(SeekBar b){}
+            @Override public void onStartTrackingTouch(SeekBar b){dragging=true;gestureRevision=revision;}
             @Override public void onStopTrackingTouch(SeekBar b){
-                int p=b.getProgress();if(p==0||p==100)edit(horizontal?p:axes.x(),horizontal?axes.y():p,horizontal,!horizontal);
+                int p=b.getProgress();if(valid()&&(p==0||p==100))edit(horizontal?p:axes.x(),horizontal?axes.y():p,horizontal,!horizontal);dragging=false;
             }
         });return s;
     }
@@ -98,12 +101,14 @@ final class BalanceMixerView extends LinearLayout {
         pad.setEnabled(enabled);xSlider.setEnabled(enabled);ySlider.setEnabled(enabled);
     }
     /** Read actual gains, including unnormalised detailed edits; do not trigger callbacks. */
-    void showLevels(float white,float ocean,float melody,boolean forWake){
-        wake=forWake;
-        if(!pad.touchActive())axes.sync(white,ocean,melody);
+    void showLevels(float white,float ocean,float sleepMusic,float wakeMusic,long newRevision){
+        if(newRevision!=revision&&pad.touchActive())pad.release();
+        revision=newRevision;
+        if(!pad.touchActive())axes.sync(white,ocean,Math.max(sleepMusic,wakeMusic));
         paintState();
     }
     private void edit(int x,int y,boolean editX,boolean editY){
+        if(!listener.isCurrent(revision)){if(pad.touchActive())pad.release();return;}
         boolean changedX=editX&&axes.moveX(x), changedY=editY&&axes.moveY(y);
         // Keep both command values before any synchronous callback can repaint the view.
         float white=axes.white()/100f, ocean=axes.ocean()/100f, level=axes.y()/100f;
@@ -112,7 +117,7 @@ final class BalanceMixerView extends LinearLayout {
         if(changedX||changedY)paintState();
     }
     private void paintState(){
-        String musicName=wake?"Музыка пробуждения":"Музыка сна";
+        String musicName="Музыка";
         String balance="Белый шум "+axes.white()+"% · Океан "+axes.ocean()+"%";
         String melody=musicName+" "+axes.y()+"%";
         String row=balance+"\n"+melody;
