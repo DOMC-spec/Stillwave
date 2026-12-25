@@ -34,6 +34,7 @@ final class MixerEngine {
     private final Runnable[] timeouts=new Runnable[players.length];
     private Runnable opening;
     private int generation;
+    private long scoreSeed=System.nanoTime();
     private boolean active;
     MixerEngine(Context context,Failure failure,Runnable changed){
         this.context=context;this.failure=failure;this.changed=changed;
@@ -83,13 +84,17 @@ final class MixerEngine {
             });
             p.setOnPreparedListener(mp->{
                 if(players[i]!=mp)return;
-                cancelTimeout(i);
                 try{
                     mp.setLooping(true);mp.setVolume(0,0);
-                    if(position[i]>0)mp.seekTo(position[i],MediaPlayer.SEEK_CLOSEST);
-                    decoded[i]=true;
+                    if(position[i]>0){
+                        // seekTo returns before the cursor actually arrives. Keep the stream
+                        // silent and its preparation deadline live until Android acknowledges it.
+                        mp.setOnSeekCompleteListener(seen->recordingReady(i,seen));
+                        mp.seekTo(position[i],MediaPlayer.SEEK_CLOSEST);
+                        return;
+                    }
                 }catch(RuntimeException problem){failure.failed(MixProfile.KEYS[i]);return;}
-                if(opening!=null)finishOpening();else if(active)changed.run();
+                recordingReady(i,mp);
             });
             timeouts[i]=()->{if(players[i]==p&&!decoded[i])failure.failed(MixProfile.KEYS[i]);};
             main.postDelayed(timeouts[i],15000);
@@ -97,13 +102,18 @@ final class MixerEngine {
             p.prepareAsync();
         }catch(RuntimeException|IOException e){discardRecording(i,false);throw new IOException(MixProfile.KEYS[i],e);}
     }
+    private void recordingReady(int i,MediaPlayer p){
+        if(players[i]!=p||decoded[i])return;
+        decoded[i]=true;cancelTimeout(i);
+        if(opening!=null)finishOpening();else if(active)changed.run();
+    }
     private void discardRecording(int i,boolean remember){
         MediaPlayer p=players[i];if(p==null)return;
         players[i]=null;cancelTimeout(i);
         try{
             if(remember&&decoded[i]&&started[i])position[i]=p.getCurrentPosition();
         }catch(IllegalStateException ignored){/* disappearing routes may no longer expose a cursor */}
-        try{p.setOnErrorListener(null);p.setOnPreparedListener(null);p.release();}
+        try{p.setOnErrorListener(null);p.setOnPreparedListener(null);p.setOnSeekCompleteListener(null);p.release();}
         finally{decoded[i]=false;started[i]=false;}
     }
     private void updatePreparation(){
@@ -144,7 +154,7 @@ final class MixerEngine {
     private void renderScore(int i,float v){
         if(scores[i]==null&&v>0){
             final int request=generation;
-            scores[i]=new MusicStream(System.nanoTime(),i==MixProfile.WAKE_MUSIC,AndroidScoreOutput::new,()->main.post(()->{
+            scores[i]=new MusicStream(scoreSeed,i==MixProfile.WAKE_MUSIC,AndroidScoreOutput::new,()->main.post(()->{
                 if(request!=generation)return; // late error from a stopped session
                 scores[i]=null;
                 if(started[i])failure.failed(MixProfile.KEYS[i]);
@@ -160,7 +170,7 @@ final class MixerEngine {
         for(int i=0;i<players.length;i++)discardRecording(i,true);
     }
     void release(){
-        generation++;opening=null;active=false;
+        generation++;scoreSeed=System.nanoTime();opening=null;active=false;
         for(int i=0;i<scores.length;i++)if(scores[i]!=null){scores[i].close();scores[i]=null;started[i]=false;}
         for(int i=0;i<players.length;i++){discardRecording(i,false);position[i]=0;wanted[i]=false;}
     }

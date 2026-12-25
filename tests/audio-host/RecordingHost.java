@@ -38,12 +38,16 @@ public final class RecordingHost {
         m.render(470,1);check(current.released&&add.playing,"muted decoder still reserved");
         m.layer(1,.7f,480,0);m.render(480,.65f);
         MediaPlayer back=MediaPlayer.all.get(3);back.pending.ready(back);m.render(500,1);
+        check(!back.playing&&back.requested==4567,"sounded the start of the recording before its asynchronous seek completed");
+        back.finishSeek();m.render(503,1);
         check(back.playing&&back.pos==4567,"muting a fader reset the old cursor");
         add.pos=1234;m.pause();check(back.released&&add.released,"pause kept native recording or sound alive");
         m.open(f,ready::incrementAndGet);
         MediaPlayer a=MediaPlayer.all.get(4),b=MediaPlayer.all.get(5);
         a.pending.ready(a);check(ready.get()==2,"resume skipped another pending recording");
-        b.pending.ready(b);check(a.pos==4567&&b.pos==1234&&ready.get()==3,"resume forgot cursors");
+        b.pending.ready(b);check(ready.get()==2,"resume marked ready before either seek");
+        b.finishSeek();check(ready.get()==2,"resume ignored other outstanding seek");
+        a.finishSeek();check(a.pos==4567&&b.pos==1234&&ready.get()==3,"resume forgot cursors");
         m.mix(f,600,0);m.render(600,1);m.layer(3,1,700,0);m.render(700,1);Handler.timeouts();
         check(errors.equals(java.util.Collections.singletonList(MixProfile.KEYS[3])),"desired native failure not reported by name");
         m.release();Handler.timeouts();check(errors.size()==1,"stale timeouts survived stop");

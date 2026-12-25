@@ -35,7 +35,9 @@ final class EndlessScore {
 
     EndlessScore(long seed,boolean wake){
         rng=new Random(seed);this.wake=wake;mood=wake?Mood.WAKE:Mood.SLEEP;
-        tonic=(wake?50:43)+rng.nextInt(4);
+        // Both live faders from one mixer session share their pitch collection. The
+        // dawn voice sits in the next octave, so raising both need not pit two keys against one another.
+        tonic=(wake?55:43)+rng.nextInt(4);
     }
     void scene(String id){
         // Held notes finish naturally. New gestures take up the new scene without restarting time.
@@ -80,7 +82,7 @@ final class EndlessScore {
         boolean resting=m==Mood.SLEEP?rng.nextInt(4)==0:
             m==Mood.FOCUS?noteIndex==3:rng.nextInt(8)==0;
         int step=motif[noteIndex];
-        int register=m==Mood.WAKE?8:m==Mood.RELAX?7:m==Mood.FOCUS?5:6;
+        int register=m==Mood.WAKE?7:m==Mood.RELAX?7:m==Mood.FOCUS?5:6;
         int note=pitch(root+register+direction*step);
         float spacing=m==Mood.SLEEP?3.3f:m==Mood.RELAX?1.9f:m==Mood.FOCUS?1.6f:1.12f;
         // The bedroom score grows sparser over the first four audible minutes. Dawn does

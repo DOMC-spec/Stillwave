@@ -18,11 +18,11 @@ source('android.media','AudioAttributes','''public static final int USAGE_MEDIA=
 public Builder setUsage(int i){return this;}public Builder setContentType(int i){return this;}public AudioAttributes build(){return new AudioAttributes();}}''')
 source('android.media','MediaPlayer','''public static final int SEEK_CLOSEST=3;
 public static final java.util.List<MediaPlayer> all=new java.util.ArrayList<>();public MediaPlayer(){all.add(this);}
-public boolean playing,released,loop;public int pos;public float volume;
+public boolean playing,released,loop;public int pos,requested=-1; public interface OnSeekCompleteListener{void onSeekComplete(MediaPlayer mp);} public OnSeekCompleteListener seekListener;public void setOnSeekCompleteListener(OnSeekCompleteListener l){seekListener=l;} public void finishSeek(){pos=requested;if(seekListener!=null)seekListener.onSeekComplete(this);}public float volume;
 public interface Prepared {void ready(MediaPlayer mp);} public interface Fault {boolean error(MediaPlayer mp,int w,int x);}
 public Prepared pending;public Fault fault;public void setOnPreparedListener(Prepared p){pending=p;}public void setOnErrorListener(Fault f){fault=f;}
 public void setAudioAttributes(AudioAttributes a){}public void setDataSource(java.io.FileDescriptor f,long a,long n){}public void prepareAsync(){}
-public void seekTo(long t,int mode){pos=(int)t;}public int getCurrentPosition(){return pos;}public void setLooping(boolean b){loop=b;}
+public void seekTo(long t,int mode){requested=(int)t;}public int getCurrentPosition(){return pos;}public void setLooping(boolean b){loop=b;}
 public void setVolume(float l,float r){volume=l;}public void start(){playing=true;}public void release(){playing=false;released=true;}''')
 f=out/'io/domc/stillwave/AndroidScoreOutput.java';f.parent.mkdir(parents=True,exist_ok=True)
 f.write_text('''package io.domc.stillwave; final class AndroidScoreOutput implements MusicStream.Sink {
