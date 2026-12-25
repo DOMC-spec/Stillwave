@@ -529,8 +529,13 @@ public final class PlaybackService extends Service {
         }catch(RuntimeException e){fail("Не удалось начать воспроизведение.");}
     }
     public void pause(){
-        AlarmScheduler.dismissDelivery(this,wakeToken);
-        if(waking||nightToken!=null){finishPlayback();return;} // stop this night session; no replay after pause
+        // An already-consumed final has no later stage. Preserve legacy explicit Resume,
+        // but never restore it at process start or on focus gain. A prelude does have a
+        // later stage: pausing that prelude dismisses the entire morning.
+        if(!(waking&&!dawning&&AlarmScheduler.current(wakeToken))){
+            AlarmScheduler.dismissDelivery(this,wakeToken);
+            if(waking||nightToken!=null){finishPlayback();return;}
+        }
         gate.invalidate();
         if(!playing&&!loading)return;
         if(loading){loading=false;engine.release();main.removeCallbacks(loadTimeout);}
