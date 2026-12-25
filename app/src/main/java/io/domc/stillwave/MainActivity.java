@@ -20,10 +20,17 @@ public final class MainActivity extends Activity {
     private static final int WR=-2, FULL=-1;
     private static final String[] IDS={"focus","relax","sleep","nature"}, NAMES={"Фокус","Отдых","Сон","Природа"};
     private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Прогулка, не выходя из дома."};
-    private static final String[] LAYERS={"Дождь","Океан","Лес","Ветер","Белый шум","Коричневый шум","Музыка для сна","Музыка пробуждения"};
+    private static final String[] LAYERS=PlaybackService.KEYS;
+    private static final int[] BALANCE_LAYERS={MixProfile.WHITE_NOISE,MixProfile.OCEAN,MixProfile.SLEEP_MUSIC,MixProfile.WAKE_MUSIC};
+    private final boolean[] available=new boolean[LAYERS.length];
     private final Handler handler=new Handler(Looper.getMainLooper());
     private PlaybackService service; private boolean visible;
     private SessionBinding binding;
+    private FrameLayout stage,immersionScreen;
+    private ImmersionView immersion;private boolean resumed,nightArt;
+    private int priorSystemUi,priorBarsBehavior,restoreBars;
+    private android.window.OnBackInvokedCallback immersiveBack;
+    private Part immersionEntry;
     private LinearLayout root,body,nav; private ScrollView scroll;
     private TextView sceneName,sceneSub,sceneNo,badge,sessionStatus,adaptCaption,timerLabel,alarmLabel,playText,errorText;
     private Glyph playIcon; private Part playPart,stopPart;private WaveArt art; private Switch adapt;
@@ -33,6 +40,7 @@ public final class MainActivity extends Activity {
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
     private int appliedPalette;
     private BalanceMixerView balanceMixer;
+    private PlaybackService renderedService;
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
@@ -67,17 +75,20 @@ public final class MainActivity extends Activity {
         root=col();root.setBackgroundColor(color(R.color.sw_background));
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
-        appliedPalette=paletteSignature();setContentView(root);root.requestApplyInsets();build();
+        appliedPalette=paletteSignature();stage=new FrameLayout(this);stage.addView(root,new FrameLayout.LayoutParams(FULL,FULL));setContentView(stage);root.requestApplyInsets();build();
+        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();}
         binding=(SessionBinding)getLastNonConfigurationInstance();
         if(binding==null)binding=new SessionBinding(getApplicationContext());
         binding.attach(this);
     }
     @Override protected void onStart(){super.onStart();if(appliedPalette!=paletteSignature()){recreate();return;}visible=true;checkedAlarmAt=-10_000L;handler.post(tick);}
+    @Override protected void onResume(){super.onResume();resumed=true;if(immersion!=null)immersion.setActive(true);}
+    @Override protected void onPause(){resumed=false;if(immersion!=null)immersion.setActive(false);super.onPause();}
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putInt("tab",tab);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
-    @Override public void onBackPressed(){if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
+    @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
     private int paletteSignature(){
@@ -128,7 +139,8 @@ public final class MainActivity extends Activity {
     private LinearLayout box(int color,int radius){LinearLayout l=col();l.setBackground(shape(color,radius));pad(l,16,15);return l;}
     private void go(int next){if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
     private void build(){
-        root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
+        if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
+        immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
         scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(FULL,0,1f));
@@ -161,7 +173,9 @@ public final class MainActivity extends Activity {
         LinearLayout feet=col();pad(feet,17,13);LinearLayout h=row();sceneName=tx("Фокус",34,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.045f);weight(h,sceneName,WR);
         badge=tx("Пауза",12,color(R.color.sw_secondary),true);badge.setBackground(shape(color(R.color.sw_selected_surface),12));pad(badge,10,5);h.addView(badge);add(feet,h);gap(feet,4);
         sceneSub=tx(LINES[0],14,color(R.color.sw_muted),false);add(feet,sceneSub);add(hero,feet);add(body,hero);gap(body,13);
-        transport(body);gap(body,19);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
+        transport(body);gap(body,7);
+        immersionEntry=wordButton("Погружение",color(R.color.sw_surface_high),color(R.color.sw_secondary),this::showImmersion);
+        add(body,immersionEntry);gap(body,16);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
         LinearLayout choices=null;int columns=sceneColumns();
         for(int i=0;i<IDS.length;i++){
             if(i%columns==0){choices=row();choices.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choices);}
@@ -182,6 +196,68 @@ public final class MainActivity extends Activity {
         if(sceneMixerExpanded){gap(body,6);addMixerView();gap(body,6);add(body,wordButton("Мои сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));}
         gap(body,10);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
+    /** Full-screen visual overlay. Playback, audio focus, brightness and screen timeout belong to their owners. */
+    private void showImmersion(){
+        if(immersion!=null)return;
+        immersionScreen=new FrameLayout(this);immersionScreen.setBackgroundColor(color(R.color.sw_background));
+        immersion=new ImmersionView(this);immersion.setActive(resumed);immersion.setNightMode(nightArt);
+        immersionScreen.addView(immersion,new FrameLayout.LayoutParams(FULL,FULL));
+        // Insets apply to controls only; the art continues behind the cutout and transient bars.
+        FrameLayout controls=new FrameLayout(this);
+        controls.setOnApplyWindowInsetsListener((view,insets)->{
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets a=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                view.setPadding(a.left,a.top,a.right,a.bottom);
+            }else view.setPadding(insets.getStableInsetLeft(),insets.getStableInsetTop(),insets.getStableInsetRight(),insets.getStableInsetBottom());
+            return insets;
+        });
+        Part exit=wordButton("Выйти",color(R.color.sw_surface),color(R.color.sw_on_surface),this::closeImmersion);
+        asButton(exit,"Выйти из погружения");
+        FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.END);
+        corner.setMargins(d(12),d(12),d(12),0);controls.addView(exit,corner);
+        Switch night=new Switch(this);night.setText("Ночной режим   ");night.setTextSize(15);night.setTextColor(color(R.color.sw_on_surface));
+        night.setTrackTintList(null);night.setThumbTintList(null);night.setTrackResource(R.drawable.sw_switch_track);
+        night.setThumbResource(R.drawable.sw_switch_thumb);night.setSplitTrack(false);night.setSwitchMinWidth(d(52));
+        night.setBackground(shape(color(R.color.sw_surface),20));pad(night,14,7);
+        night.setMinimumHeight(d(48));night.setContentDescription("Ночной режим визуализации");night.setChecked(nightArt);
+        night.setOnCheckedChangeListener((button,checked)->{nightArt=checked;if(immersion!=null)immersion.setNightMode(checked);});
+        FrameLayout.LayoutParams base=new FrameLayout.LayoutParams(WR,WR,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        base.setMargins(d(12),0,d(12),d(14));controls.addView(night,base);
+        immersionScreen.addView(controls,new FrameLayout.LayoutParams(FULL,FULL));stage.addView(immersionScreen,new FrameLayout.LayoutParams(FULL,FULL));
+        if(Build.VERSION.SDK_INT>=33){
+            immersiveBack=this::closeImmersion;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,immersiveBack);
+        }
+        root.setVisibility(View.GONE);setImmersiveBars(true);controls.requestApplyInsets();exit.requestFocus();refresh();
+    }
+    private void closeImmersion(){
+        if(immersion==null)return;
+        removeImmersiveBack();immersion.setActive(false);stage.removeView(immersionScreen);immersionScreen=null;immersion=null;
+        setImmersiveBars(false);root.setVisibility(View.VISIBLE);root.requestApplyInsets();
+        if(immersionEntry!=null)immersionEntry.requestFocus();refresh();
+    }
+    private void removeImmersiveBack(){
+        if(Build.VERSION.SDK_INT>=33&&immersiveBack!=null){
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(immersiveBack);immersiveBack=null;
+        }
+    }
+    private void setImmersiveBars(boolean open){
+        Window w=getWindow();
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController c=w.getInsetsController();if(c==null)return;
+            if(open){
+                priorBarsBehavior=c.getSystemBarsBehavior();WindowInsets in=w.getDecorView().getRootWindowInsets();
+                restoreBars=0;
+                for(int bar:new int[]{WindowInsets.Type.statusBars(),WindowInsets.Type.navigationBars()})
+                    if(in==null||in.isVisible(bar))restoreBars|=bar;
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);c.hide(WindowInsets.Type.systemBars());
+            }else{c.setSystemBarsBehavior(priorBarsBehavior);if(restoreBars!=0)c.show(restoreBars);}
+        }else{
+            View decor=w.getDecorView();
+            if(open){priorSystemUi=decor.getSystemUiVisibility();decor.setSystemUiVisibility(priorSystemUi|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);}
+            else decor.setSystemUiVisibility(priorSystemUi);
+        }
+    }
     /** Reflow at larger system font sizes, rather than truncating names or shrinking accessible text. */
     private int sceneColumns(){
         int widthDp=getResources().getConfiguration().screenWidthDp;
@@ -198,7 +274,7 @@ public final class MainActivity extends Activity {
     }
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
-        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Выбери баланс шума, океана и музыки одним движением.":"Настрой каждый слой. Ноль полностью выключает звук.");
+        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка для сна и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Ноль выключает слой. Генератор сна меняет музыку для сцен «Сон», «Фокус» и «Отдых».");
         addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
@@ -209,25 +285,28 @@ public final class MainActivity extends Activity {
         gap(body,7);
         if(!padMode){addMixerSliders();return;}
         balanceMixer=new BalanceMixerView(this,new BalanceMixerView.Listener(){
-            public void noise(float white,float ocean){if(service!=null)service.setNoiseBalance(white,ocean);}
-            public void music(float level){if(service!=null)service.setMusicBalance(level);}
-            public boolean isCurrent(long revision){return service!=null&&service.snapshot().mixRevision==revision;}
+            public void noise(float white,float ocean){if(service!=null){service.setNoiseBalance(white,ocean);refresh();}}
+            public void music(float level){if(service!=null){service.setMusicBalance(level);refresh();}}
+            public void layer(int channel,float level){if(service!=null){service.setLevel(BALANCE_LAYERS[channel],level);refresh();}}
+            public boolean isCurrent(long revision){return service!=null&&service==renderedService&&service.snapshot().mixRevision==revision;}
         });
         add(body,balanceMixer);
     }
     private void addMixerSliders(){
-        LinearLayout sheet=box(color(R.color.sw_surface),23);int count=0;for(int i=0;i<LAYERS.length;i++){
-            int resource=getResources().getIdentifier(PlaybackService.KEYS[i],"raw",getPackageName());if(resource==0)continue;count++;
-            LinearLayout label=row();TextView name=tx(LAYERS[i],16,color(R.color.sw_on_surface),true);weight(label,name,WR);percents[i]=tx("0%",14,color(R.color.sw_secondary),true);label.addView(percents[i]);add(sheet,label);
-            SeekBar s=new MaterialSlider(this,color(i%2==0?R.color.sw_primary:R.color.sw_secondary));s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);sliders[i]=s;
+        LinearLayout sheet=box(color(R.color.sw_surface),23);for(int i=0;i<LAYERS.length;i++){
+            String raw=MixProfile.recordingKey(LAYERS[i]);
+            available[i]=raw==null||getResources().getIdentifier(raw,"raw",getPackageName())!=0;
+            String title=LayerLabels.title(LAYERS[i]);
+            LinearLayout label=row();TextView name=tx(title,16,color(R.color.sw_on_surface),true);weight(label,name,WR);percents[i]=tx("0%",14,color(R.color.sw_secondary),true);label.addView(percents[i]);add(sheet,label);
+            SeekBar s=new MaterialSlider(this,color(i%2==0?R.color.sw_primary:R.color.sw_secondary));s.setMax(100);s.setContentDescription("Громкость: "+title);sliders[i]=s;
             final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 private PlaybackService source;private long revision;private boolean dragging;
-                private boolean valid(){return service!=null&&(!dragging||(source==service&&revision==service.snapshot().mixRevision));}
+                private boolean valid(){return s.isEnabled()&&available[n]&&service!=null&&(!dragging||(source==service&&revision==service.snapshot().mixRevision));}
                 public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&valid()){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
                 public void onStartTrackingTouch(SeekBar s){dragging=true;source=service;revision=service==null?Long.MIN_VALUE:service.snapshot().mixRevision;}
                 public void onStopTrackingTouch(SeekBar s){if(valid()&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);dragging=false;source=null;refresh();}});
             add(sheet,s);if(i<LAYERS.length-1)gap(sheet,2);
-        }if(count==0)add(sheet,tx("В этой сборке нет звуковых записей.",14,color(R.color.sw_primary),false));add(body,sheet);
+        }add(body,sheet);
     }
     private void timersPage(){
         heading("СТУДИЯ  /  03","Таймеры","На паузе отсчёт замрёт. Таймер сна и Pomodoro заменяют друг друга.");
@@ -236,7 +315,7 @@ public final class MainActivity extends Activity {
         toolCard("Pomodoro","Чередует сцены «Фокус» и «Отдых». По умолчанию 25 и 5 минут.","Настроить цикл",this::pomoDialog);
         add(body,wordButton("Снять таймер сессии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(()->service.clearTimers())));gap(body,17);
         LinearLayout wake=box(color(R.color.sw_surface),20);add(wake,eyebrow("ПРОБУЖДЕНИЕ"));gap(wake,5);add(wake,tx("Мягкий будильник",21,color(R.color.sw_on_surface),true));gap(wake,4);
-        add(wake,tx("Один раз включит выбранную сцену и музыку пробуждения с плавным нарастанием. Музыку можно выключить. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,color(R.color.sw_muted),false));gap(wake,8);
+        add(wake,tx("Один раз включит выбранную сцену и музыку пробуждения с плавным нарастанием. Генератор пробуждения можно выключить отдельно. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,color(R.color.sw_muted),false));gap(wake,8);
         alarmLabel=tx("",14,color(R.color.sw_secondary),true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",color(R.color.sw_surface),color(R.color.sw_muted),()->{AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}));add(body,wake);
     }
     private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(color(R.color.sw_surface),20);add(item,tx(title,20,color(R.color.sw_on_surface),true));gap(item,4);add(item,tx(desc,14,color(R.color.sw_muted),false));gap(item,10);add(item,wordButton(action,color(R.color.sw_surface_high),color(R.color.sw_on_surface),r));add(body,item);gap(body,9);}
@@ -250,20 +329,23 @@ public final class MainActivity extends Activity {
     private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     private void refresh(){
         PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
+        if(immersion!=null)immersion.setPlayback(s);
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
-        if(art!=null){art.update(n,playing&&visible);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  04",n+1));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
+        if(art!=null){art.update(n,playing&&visible&&immersion==null);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  04",n+1));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
         if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<4;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
-            if(s==null){sliders[i].setEnabled(false);continue;}
+            if(s==null||!available[i]){sliders[i].setEnabled(false);text(percents[i],!available[i]?"Нет файла":"—");continue;}
             if(!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
             sliders[i].setEnabled(true);
         }
+        if(balanceMixer!=null&&service!=renderedService)balanceMixer.setEditingEnabled(false);
+        renderedService=service;
         if(balanceMixer!=null){
             if(s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
-            balanceMixer.setEditingEnabled(s!=null);
+            else balanceMixer.setEditingEnabled(false);
         }
         long alarm=nextAlarm();boolean mutedMaster=s!=null&&s.masterVolume==0f;
         text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):"Нет предстоящего будильника");
@@ -299,9 +381,9 @@ public final class MainActivity extends Activity {
         LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
         gap(f,8);TextView target=tx("",15,color(R.color.sw_on_surface),true);add(f,target);SeekBar gain=new MaterialSlider(this,color(R.color.sw_primary));gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
         gap(f,8);TextView musicLabel=tx("",15,color(R.color.sw_on_surface),true);add(f,musicLabel);
-        SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость музыки пробуждения");music.setMax(100);
-        music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Музыка пробуждения: "+music.getProgress()+"%");
-        music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Музыка пробуждения: выкл.":"Музыка пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
+        SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость генератора пробуждения");music.setMax(100);
+        music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Генератор пробуждения: "+music.getProgress()+"%");
+        music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Генератор пробуждения: выкл.":"Генератор пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
         final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
         TextView planned=tx(alarmPreviewText(preview[0],false),14,color(R.color.sw_muted),false);add(f,planned);
         AlertDialog confirm=dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",null).create();
