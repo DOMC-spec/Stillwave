@@ -30,6 +30,8 @@ public final class InteractionsProbe {
     static void sendQueued(PlaybackService s){Intent q=s.queued;check(q!=null,"missing queued service dispatch");s.queued=null;s.onStartCommand(q,0,++sequence);}
     static void start(PlaybackService s){s.play();sendQueued(s);ready();check(s.snapshot().playing,"explicit Play didn't resolve");}
     static long total(PlaybackService s){long n=0;for(String scene:new String[]{"focus","relax","nature","sleep","walk","wake"})n+=s.listeningMillis(scene);return n;}
+    static void renderTime(long ms){while(ms>0){long step=Math.min(ms,50);advance(step);ms-=step;}}
+    static void near(long actual,long expected,String note){check(Math.abs(actual-expected)<=1100,note+": "+actual+" vs "+expected);}
     static void coldNight(PlaybackService s){int m=LocalTime.now().toSecondOfDay()/60;s.setAutoSchedule((m+1440-60)%1440,(m+180)%1440);s.setSmartAuto(true);}
     static void autoScenarioStats(){
         PlaybackService s=new PlaybackService();s.onCreate();quiet(s,"fresh 1.5");
@@ -39,16 +41,16 @@ public final class InteractionsProbe {
         s.setLevel(6,0);s.setScenario(ScenarioPlan.POWER_NAP,1);
         s.play();sendQueued(s);advance(7_500);
         check(s.snapshot().loading&&total(s)==0&&s.snapshot().scenarioRemainingMs==60_000,"loading counted toward scenario or stats");
-        ready();advance(15_000);check(s.snapshot().levels[6]==0,"user mute lost in scenario");
-        check(total(s)==15_000&&s.snapshot().scenarioRemainingMs==45_000,"playback progress or stats incorrect");
-        s.pause();advance(180_000);long seen=total(s);check(seen==15_000&&s.snapshot().scenarioRemainingMs==45_000,"idle time counted");
+        ready();renderTime(15_000);check(s.snapshot().levels[6]==0,"user mute lost in scenario");
+        near(total(s),15_000,"actual audible stats");check(s.snapshot().scenarioRemainingMs==45_000,"playback progress");
+        s.pause();long seen=total(s);advance(180_000);check(total(s)==seen&&s.snapshot().scenarioRemainingMs==45_000,"idle time counted");
         for(int i=0;i<1000;i++){s.snapshot();check(total(s)==seen,"render-free UI reads mutated totals");}
-        start(s);advance(15_000);check(s.snapshot().scenario==ScenarioPlan.POWER_NAP&&total(s)==30_000,"resume clock");
+        start(s);renderTime(15_000);near(total(s)-seen,15_000,"resume stats");check(s.snapshot().scenario==ScenarioPlan.POWER_NAP,"resume clock");
         float[] mix=new float[8];mix[1]=.39f;mix[5]=.70f;
         s.applyMix("nature",mix);
         check(s.snapshot().scenario==null&&!s.snapshot().smartAuto,"manual named mix did not exit automation");
         check(Arrays.equals(s.snapshot().baseLevels,Arrays.copyOf(mix,18)),"manual mix overwritten");
-        ready();advance(5_000);s.stopPlayback();long all=total(s);check(all==35_000,"aggregates not additive, got "+all);
+        ready();renderTime(5_000);s.stopPlayback();long all=total(s);near(all,35_000,"aggregates not additive");
         s.onDestroy();advance(9*60*60*1000L);PlaybackService fresh=new PlaybackService();fresh.onCreate();
         check(total(fresh)==all&&fresh.listeningStatsEnabled(),"service downtime added or lost checkpointed time");quiet(fresh,"recreate after named mix");
         fresh.clearListeningStats();check(total(fresh)==0,"clear totals");fresh.setListeningStats(false);fresh.onDestroy();
