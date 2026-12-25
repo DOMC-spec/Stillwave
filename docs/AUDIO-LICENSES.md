@@ -1,6 +1,6 @@
 # Audio provenance and loop verification
 
-Six existing non-musical CC0 sources. Four are field recordings; white and brown noise are existing studio noise assets. No original synthesis, music, Endel assets, model-generated tracks, or remote playback. All six source pages identify the file with a CC0 dedication. [CC0 1.0 deed](https://creativecommons.org/publicdomain/zero/1.0/).
+Six existing non-musical CC0 sources. Four are field recordings; white and brown noise are existing studio noise assets. These six contain no music or Endel assets. Two separate original instrumental loops are packaged alongside them. No remote playback. All six source pages identify the file with a CC0 dedication. [CC0 1.0 deed](https://creativecommons.org/publicdomain/zero/1.0/).
 
 ## Sources
 
@@ -29,3 +29,5 @@ Each edit rotates the existing recording around the crossfade: the middle is fol
 | brown_noise | 28 s | 2 | 407,883 | -12.92 |
 
 Total: 3,460,835 bytes.
+
+The two original musical loops are not derived from these CC0 recordings or from Endel. For production method and signal measurements, see `docs/music/`.

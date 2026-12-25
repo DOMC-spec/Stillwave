@@ -1,0 +1,60 @@
+[
+  {
+    "file": "sleep_music.ogg",
+    "title": "Тихие окна",
+    "sha256": "fea666e732b7b1f2d736709d646518a74128c8b212d4d17cd0bd4253ac152a26",
+    "bytes": 342262,
+    "format": "Ogg Vorbis",
+    "channels": 2,
+    "sample_rate": 44100,
+    "decoded_samples": 4233600,
+    "duration_seconds": 96.0,
+    "channel_peak_fs": [
+      0.11825018376111984,
+      0.11765481531620026
+    ],
+    "channel_rms_dbfs": [
+      -26.760118091725005,
+      -26.953911602949585
+    ],
+    "wrap_step": [
+      0.00042707298416644335,
+      0.002118660253472626
+    ],
+    "p99_adjacent_step": [
+      0.00332476980984211,
+      0.0032131746411323547
+    ],
+    "max_adjacent_1s_rms_delta_db": 0.1442351578873513,
+    "min_1s_rms_dbfs": -27.621458398835305
+  },
+  {
+    "file": "wake_music.ogg",
+    "title": "За окном светает",
+    "sha256": "c31b741ec9c2ce88ede0408cc8963332dd2c5c3e797d8a74e58309596b990ecd",
+    "bytes": 369052,
+    "format": "Ogg Vorbis",
+    "channels": 2,
+    "sample_rate": 44100,
+    "decoded_samples": 4233600,
+    "duration_seconds": 96.0,
+    "channel_peak_fs": [
+      0.11996227502822876,
+      0.11695875227451324
+    ],
+    "channel_rms_dbfs": [
+      -27.380330730585616,
+      -27.324480732985094
+    ],
+    "wrap_step": [
+      0.0025950378621928394,
+      0.0018793584931700025
+    ],
+    "p99_adjacent_step": [
+      0.003994498401880264,
+      0.004145138058811426
+    ],
+    "max_adjacent_1s_rms_delta_db": 0.16423516889494394,
+    "min_1s_rms_dbfs": -28.043495337290402
+  }
+]

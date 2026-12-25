@@ -21,7 +21,7 @@ public final class MainActivity extends Activity {
     private static final int WR=-2, FULL=-1;
     private static final String[] IDS={"focus","relax","sleep","nature"}, NAMES={"Фокус","Отдых","Сон","Природа"};
     private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Прогулка, не выходя из дома."};
-    private static final String[] LAYERS={"Дождь","Океан","Лес","Ветер","Белый шум","Коричневый шум"};
+    private static final String[] LAYERS={"Дождь","Океан","Лес","Ветер","Белый шум","Коричневый шум","Музыка для сна","Музыка пробуждения"};
     private final Handler handler=new Handler(Looper.getMainLooper());
     private PlaybackService service; private boolean visible;
     private SessionBinding binding;
@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
     private boolean syncing,sceneMixerExpanded;
     private long checkedAlarmAt=-10_000L,cachedAlarmAt;
     private final Part[] modeParts=new Part[4];private final TextView[] modeLabels=new TextView[4];private final Glyph[] modeIcons=new Glyph[4];
-    private final SeekBar[] sliders=new SeekBar[6];private final TextView[] percents=new TextView[6];
+    private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
@@ -144,13 +144,13 @@ public final class MainActivity extends Activity {
         gap(body,8);sessionStatus=tx("",13,MUTED,false);add(body,sessionStatus);
     }
     private void addMixerSliders(){
-        LinearLayout sheet=box(PANEL,23);int count=0;for(int i=0;i<6;i++){
+        LinearLayout sheet=box(PANEL,23);int count=0;for(int i=0;i<LAYERS.length;i++){
             int resource=getResources().getIdentifier(PlaybackService.KEYS[i],"raw",getPackageName());if(resource==0)continue;count++;
             LinearLayout label=row();TextView name=tx(LAYERS[i],16,TEXT,true);weight(label,name,WR);percents[i]=tx("0%",14,LILAC,true);label.addView(percents[i]);add(sheet,label);
             SeekBar s=new SeekBar(this);s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);s.setMinimumHeight(d(48));s.setProgressTintList(ColorStateList.valueOf(i%2==0?PEACH:LILAC));s.setThumbTintList(ColorStateList.valueOf(i%2==0?PEACH:LILAC));s.setProgressBackgroundTintList(ColorStateList.valueOf(0xff514955));sliders[i]=s;
             final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&service!=null){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
                 public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){refresh();}});
-            add(sheet,s);if(i<5)gap(sheet,2);
+            add(sheet,s);if(i<LAYERS.length-1)gap(sheet,2);
         }if(count==0)add(sheet,tx("В этой сборке нет звуковых записей.",14,PEACH,false));add(body,sheet);
     }
     private void timersPage(){
@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
         toolCard("Pomodoro","Чередует сцены «Фокус» и «Отдых». По умолчанию 25 и 5 минут.","Настроить цикл",this::pomoDialog);
         add(body,wordButton("Снять таймер сессии",LIFT,TEXT,()->withService(()->service.clearTimers())));gap(body,17);
         LinearLayout wake=box(PANEL,20);add(wake,eyebrow("ПРОБУЖДЕНИЕ"));gap(wake,5);add(wake,tx("Мягкий будильник",21,TEXT,true));gap(wake,4);
-        add(wake,tx("Один раз включит выбранную сцену с плавным нарастанием. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,MUTED,false));gap(wake,8);
+        add(wake,tx("Один раз включит выбранную сцену и музыку пробуждения с плавным нарастанием. Музыку можно выключить. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,MUTED,false));gap(wake,8);
         alarmLabel=tx("",14,LILAC,true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",LIFT,TEXT,this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",PANEL,MUTED,()->{AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}));add(body,wake);
     }
     private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(PANEL,20);add(item,tx(title,20,TEXT,true));gap(item,4);add(item,tx(desc,14,MUTED,false));gap(item,10);add(item,wordButton(action,LIFT,TEXT,r));add(body,item);gap(body,9);}
@@ -180,7 +180,7 @@ public final class MainActivity extends Activity {
         if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<4;i++){boolean on=i==n;int co=on?INK:MUTED;modeParts[i].setBackground(surface(on?LILAC:PANEL,17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",INK);playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
-        if(s!=null)for(int i=0;i<6;i++)if(sliders[i]!=null&&!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
+        if(s!=null)for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null&&!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
         long alarm=nextAlarm();text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+". Проверь системное разрешение перед сном.":"Нет предстоящего будильника");
         if(timerLabel!=null)text(timerLabel,timer);
         if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
@@ -213,6 +213,10 @@ public final class MainActivity extends Activity {
     private void chooseAlarmScene(int h,int m){
         LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,TEXT,true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
         gap(f,8);TextView target=tx("",15,TEXT,true);add(f,target);SeekBar gain=new SeekBar(this);gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));gain.setMinimumHeight(d(48));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
+        gap(f,8);TextView musicLabel=tx("",15,TEXT,true);add(f,musicLabel);
+        SeekBar music=new SeekBar(this);music.setContentDescription("Громкость музыки пробуждения");music.setMinimumHeight(d(48));music.setMax(100);
+        music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Музыка пробуждения: "+music.getProgress()+"%");
+        music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Музыка пробуждения: выкл.":"Музыка пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
         final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
         TextView planned=tx(alarmPreviewText(preview[0],false),14,MUTED,false);add(f,planned);
         AlertDialog confirm=dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",null).create();
@@ -222,8 +226,8 @@ public final class MainActivity extends Activity {
                 text(planned,alarmPreviewText(preview[0],true));return;
             }
             int id=scenes.getSelectedItemPosition(),targetGain=gain.getProgress();
-            if(AlarmScheduler.scheduleAt(this,preview[0],IDS[id],targetGain/100f)){
-                ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).apply();
+            if(AlarmScheduler.scheduleAt(this,preview[0],IDS[id],targetGain/100f,music.getProgress()/100f)){
+                ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music.getProgress()).apply();
                 confirm.dismiss();alarmChanged();toast("Будильник установлен: "+alarmClock(preview[0].at));
             }else if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
                 preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);

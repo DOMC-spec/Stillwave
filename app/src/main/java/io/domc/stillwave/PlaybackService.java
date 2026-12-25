@@ -14,7 +14,7 @@ import java.time.LocalTime;
 public final class PlaybackService extends Service {
     public static final String[] KEYS=MixProfile.KEYS.clone();
     public static final String ACTION_WAKE="io.domc.stillwave.WAKE";
-    public static final String EXTRA_WAKE_SCENE="wake_scene",EXTRA_WAKE_GAIN="wake_gain",EXTRA_WAKE_LEVELS="wake_levels";
+    public static final String EXTRA_WAKE_SCENE="wake_scene",EXTRA_WAKE_GAIN="wake_gain",EXTRA_WAKE_MUSIC="wake_music_gain",EXTRA_WAKE_LEVELS="wake_levels";
     private static final String PLAY="io.domc.stillwave.PLAY",RESUME="io.domc.stillwave.RESUME",
         PAUSE="io.domc.stillwave.PAUSE",STOP="io.domc.stillwave.STOP",CHANNEL="stillwave_playback";
     private static final int NOTICE=8;
@@ -155,7 +155,8 @@ public final class PlaybackService extends Service {
         float goal=i.getFloatExtra(EXTRA_WAKE_GAIN,.55f);
         float[] custom=i.getFloatArrayExtra(EXTRA_WAKE_LEVELS);
         MixProfile candidate=new MixProfile();
-        boolean valid=custom==null?candidate.select(name,true):candidate.apply(name,custom);
+        float music=i.getFloatExtra(EXTRA_WAKE_MUSIC,0f);
+        boolean valid=candidate.useWake(name,custom,music);
         if(!valid||!(goal>0 && goal<=1)||!engine.audible(candidate.levels(hour()))){
             if(!playing&&!loading)fail("Будильник: в выбранном миксе нет доступного звука.");
             else if(playing)releaseStartupLease();
@@ -164,7 +165,7 @@ public final class PlaybackService extends Service {
         gate.invalidate();
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
         if(playing){engine.pause();playing=false;main.removeCallbacks(tick);}
-        if(custom==null)profile.usePreset(name,true);else profile.apply(name,custom);
+        profile.useWake(name,custom,music);
         timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
         waking=true;wakeTarget=goal;lastPhase="off";
         beginPlaying();

@@ -61,8 +61,8 @@ public final class AlarmScheduler {
         }
         return at;
     }
-    static synchronized boolean scheduleAt(Context c,AlarmTime.Preview preview,String scene,float gain) {
-        if (!("focus".equals(scene)||"relax".equals(scene)||"sleep".equals(scene)||"nature".equals(scene)) || !(gain>0f && gain<=1f)) return false;
+    static synchronized boolean scheduleAt(Context c,AlarmTime.Preview preview,String scene,float gain,float music) {
+        if (!("focus".equals(scene)||"relax".equals(scene)||"sleep".equals(scene)||"nature".equals(scene)) || !(gain>0f && gain<=1f) || !MixProfile.valid(music)) return false;
         if (preview==null || !preview.confirmable(System.currentTimeMillis(),ZoneId.systemDefault()) || !canSchedule(c)) return false;
         SharedPreferences p=prefs(c); String prior=p.getString(TOKEN,null), token=UUID.randomUUID().toString();
         long at=preview.at;
@@ -73,7 +73,7 @@ public final class AlarmScheduler {
         try {
             if (!preview.confirmable(System.currentTimeMillis(),ZoneId.systemDefault())) { fire.cancel(); return false; }
             manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at,ui),fire);
-            if (!p.edit().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot(c)).putString("scene",scene).putFloat("gain",gain).commit()) {
+            if (!p.edit().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot(c)).putString("scene",scene).putFloat("gain",gain).putFloat("music",music).commit()) {
                 drop(c,token); cancel(c); drop(c,prior); return false;
             }
             drop(c,prior); justScheduled=token; scheduledElapsed=SystemClock.elapsedRealtime(); return true;
@@ -91,8 +91,11 @@ public final class AlarmScheduler {
                 && AlarmTime.eligible(saved,incoming,p.getLong(AT,0),System.currentTimeMillis());
         if (saved==null || !saved.equals(incoming)) return null; // replaced/cancelled deliveries cannot disturb the new alarm
         String scene = p.getString("scene", "nature"); float gain = p.getFloat("gain", .55f);
+        // Previously armed alarms have no music key: preserve their nature-only sound.
+        float music = p.getFloat("music",0f);
         boolean erased=p.edit().clear().commit(); drop(c,saved); // consume before playback, also on stale delivery
         return valid && erased ? new Intent(c,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE)
-                .putExtra(PlaybackService.EXTRA_WAKE_SCENE,scene).putExtra(PlaybackService.EXTRA_WAKE_GAIN,gain) : null;
+                .putExtra(PlaybackService.EXTRA_WAKE_SCENE,scene).putExtra(PlaybackService.EXTRA_WAKE_GAIN,gain)
+                .putExtra(PlaybackService.EXTRA_WAKE_MUSIC,music) : null;
     }
 }

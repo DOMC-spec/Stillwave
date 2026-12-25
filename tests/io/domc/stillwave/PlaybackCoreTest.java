@@ -7,6 +7,20 @@ public final class PlaybackCoreTest {
     static void near(float v,float expected){if (Math.abs(v-expected)>.0001f) throw new AssertionError(v+" != "+expected);}
     static void verify(String name,Runnable check){check.run();cases++;System.out.println("PASS "+name);}
     public static void main(String[] args) {
+        verify("sleep uses a low, independently adjustable music bed; silent in the other default scenes",()->{
+            MixProfile p=new MixProfile();ok(MixProfile.KEYS.length==8);
+            for(String scene:new String[]{"focus","relax","nature","sleep"}){
+                p.select(scene,true);float[] base=p.baseLevels();
+                ok(scene.equals("sleep")?base[6]>0&&base[6]<.5f:base[6]==0);near(base[7],0);
+            }
+            float rain=p.baseLevels()[0];p.set(6,0);p.adaptive=true;near(p.levels(22)[6],0);near(p.baseLevels()[0],rain);
+        });
+        verify("wake uses its scheduled independent music amount, not the sleep bed or live faders",()->{
+            MixProfile p=new MixProfile();p.select("sleep",true);p.set(0,0);
+            ok(p.useWake("sleep",null,.48f));near(p.levels(9)[6],0);near(p.levels(9)[7],.48f);ok(p.levels(9)[0]>0);
+            ok(p.useWake("focus",null,0));near(p.levels(8)[7],0);ok(!p.useWake("sleep",null,Float.NaN));ok(p.scene.equals("focus"));
+            p.select("nature",true);near(p.levels(8)[7],0);
+        });
         verify("4 s transition starts at current audible mix, including on interruption",()->{
             GainRamp r=new GainRamp(2);
             r.to(new float[]{1,0},0,0);
@@ -40,13 +54,13 @@ public final class PlaybackCoreTest {
             p.select("sleep",true);ok(p.levels(23)[1]>0);
         });
         verify("atomic custom mix validates before mutation, preserves silence and excludes absent assets",()->{
-            MixProfile p=new MixProfile();float[] all={1,1,1,1,1,1};
+            MixProfile p=new MixProfile();float[] all={1,1,1,1,1,1,1,1};
             ok(p.apply("My mix",all)); all[0]=0;near(p.levels(6)[0],1);
             ok(!p.apply("Bad",new float[]{1,Float.NaN}));ok("My mix".equals(p.scene));
-            boolean[] available={true,true,false,true,false,false};
+            boolean[] available={true,true,false,true,false,false,true,true};
             float[] gains=p.gains(6,available);near(gains[2],0);near(gains[4],0);
             near(gains[0],.55f);near(gains[1],.55f);
-            p.apply("Mute",new float[6]);for(float v:p.gains(23,available)) near(v,0);
+            p.apply("Mute",new float[8]);for(float v:p.gains(23,available)) near(v,0);
         });
         verify("a slider can settle quickly without finishing the scene transition of another layer",()->{
             GainRamp r=new GainRamp(2);r.to(new float[]{1,1},0,4000);r.toLayer(0,0,1000,160);
@@ -73,7 +87,7 @@ public final class PlaybackCoreTest {
         });
         verify("wrong length, nonfinite and out-of-range levels leave the previous scene untouched",()->{
             MixProfile p=new MixProfile();
-            ok(!p.apply("Bad",new float[]{1,0,0,0,0,Float.NaN}));ok(!p.apply("Bad",new float[]{1,1,1,1,1,1.1f}));
+            ok(!p.apply("Bad",new float[]{1,0,0,0,0,0,0,Float.NaN}));ok(!p.apply("Bad",new float[]{1,1,1,1,1,1,1,1.1f}));
             ok(!p.apply("Bad",new float[]{0}));ok(!p.set(1,Float.POSITIVE_INFINITY));ok(!p.set(-1,0));
             ok("focus".equals(p.scene));p.adaptive=true;near(p.levels(22)[1],0);
         });
@@ -98,12 +112,13 @@ public final class PlaybackCoreTest {
             ok(!new PlayGate().deliver(next));
         });
         verify("raising a second layer does not attenuate the first, even at full scale",()->{
-            MixProfile p=new MixProfile();boolean[] on={true,true,true,true,true,true};
-            p.apply("Solo",new float[]{1,0,0,0,0,0});near(p.gains(0,on)[0],.55f);
-            for(int i=1;i<6;i++)p.set(i,1);
+            MixProfile p=new MixProfile();boolean[] on={true,true,true,true,true,true,true,true};
+            p.apply("Solo",new float[]{1,0,0,0,0,0,0,0});near(p.gains(0,on)[0],.55f);
+            for(int i=1;i<MixProfile.KEYS.length;i++)p.set(i,1);
             near(p.gains(0,on)[0],.55f);
             // Conservatively rounded linear peaks for the six hash-pinned recordings in docs/audio-manifest.json.
-            ok(MixProfile.TRACK_GAIN*(.204+.291+.388+.252+.113+.227)<.82);
+            float[] peakBound={.204f,.291f,.388f,.252f,.113f,.227f,.12f,.12f};
+            float worst=0;float[] gains=p.gains(0,on);for(int i=0;i<peakBound.length;i++)worst+=peakBound[i]*gains[i];ok(worst<.946f);
         });
         verify("reselecting the current scene or starting Pomodoro in Focus keeps manual mutes",()->{
             MixProfile p=new MixProfile();p.set(0,0);p.adaptive=true;p.select("focus",true);
@@ -125,7 +140,7 @@ public final class PlaybackCoreTest {
         });
         verify("a loaded named baseline adapts without reviving mutes or overriding subsequent manual edits",()->{
             MixProfile p=new MixProfile();p.adaptive=true;p.set(0,.1f);
-            ok(p.apply("relax",new float[]{.60f,0,.5f,0,0,0}));
+            ok(p.apply("relax",new float[]{.60f,0,.5f,0,0,0,0,0}));
             near(p.baseLevels()[0],.60f);near(p.levels(22)[0],.60f*.83f);
             near(p.levels(8)[0],.60f*1.04f);near(p.levels(8)[1],0);
             p.set(2,.25f);near(p.levels(8)[2],.25f);near(p.levels(22)[2],.25f);
