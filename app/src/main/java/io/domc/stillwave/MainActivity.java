@@ -274,7 +274,7 @@ public final class MainActivity extends Activity {
     }
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
-        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Выбери баланс шума, океана и музыки одним движением.":"Настрой каждый слой. Ноль полностью выключает звук.");
+        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Выбери баланс шума, океана и музыки одним движением.":"Ноль выключает слой. Генератор сна меняет музыку для сцен «Сон», «Фокус» и «Отдых».");
         addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);

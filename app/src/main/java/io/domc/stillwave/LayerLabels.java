@@ -19,8 +19,8 @@ final class LayerLabels {
             case "fireplace":return "Камин";
             case "night_forest":return "Ночной лес";
             case "window_rain":return "Дождь по окну";
-            case "recorded_sleep":return "Фон для сна · запись";
-            case "recorded_relax":return "Фон для отдыха · запись";
+            case "recorded_sleep":return "Тёплый фарфор · сон";
+            case "recorded_relax":return "Сад после дождя · отдых";
             case "sleep_recording":return "Тихие окна · запись";
             case "wake_recording":return "За окном светает · запись";
             default:return "Слой · "+key;
