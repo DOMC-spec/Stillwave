@@ -29,3 +29,6 @@ public void play(){if(released)throw new IllegalStateException();playing=true;}p
 public int setVolume(float v){if(released||!Float.isFinite(v)||v<0||v>1)return -3;volume=v;return SUCCESS;}public void release(){playing=false;released=true;}
 public int write(short[] pcm,int off,int n,int blocking){if(released||!playing||volume<=0)writeAfterMute=true;if(blocking!=WRITE_NON_BLOCKING)throw new AssertionError("blocking Android write");writes++;if(mode<0)return mode;if(mode==0)return 0;int accepted=Math.min(n,1000);frames+=accepted/2;return accepted;}
 ''')
+
+import subprocess
+subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/"servicealarm_framework.py"),str(pkg)],check=True)

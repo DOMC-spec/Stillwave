@@ -68,7 +68,7 @@ public final class WalkServiceHost {
         s.motionPermission=0;ServiceHost.advance(s,1001);ok(sensor.listener!=null,"permitted walk didn't reconnect");
         Intent alarm=new Intent(s,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE)
                 .putExtra(PlaybackService.EXTRA_WAKE_SCENE,"focus").putExtra(PlaybackService.EXTRA_WAKE_MUSIC,.4f);
-        s.onStartCommand(alarm,0,3);ok(sensor.listener==null,"wake prep leaked step sensor");
+        s.onStartCommand(WakeFixtures.finalWith(s,alarm),0,3);ok(sensor.listener==null,"wake prep leaked step sensor");
         MixerEngine.instance.prepare();ok(s.snapshot().waking&&s.snapshot().playing&&!s.snapshot().lofi,"wake inherited active style");
         near(MixerEngine.instance.rhythm,0);
         float[] beforeAlarmPad=s.snapshot().baseLevels;s.setContextBalance(.9f,.93f);
