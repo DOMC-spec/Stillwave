@@ -26,3 +26,10 @@ uninstall), verify a pre-existing named mix, try both mixer layouts/18 layers an
 both art styles, accessibility/font scale, steps and light permission/sensor
 fallback, route loss, an exact daytime test alarm with screen locked including
 DND/Doze and cancel. Keep Android Clock for essential alarms until verified.
+
+For the full gate on a pinned revision (Git history, JDK 17+, Python + NumPy,
+ffmpeg/ffprobe), run `python3 tests/adversarial/v15/regression.py HEAD /tmp/stillwave-qa 4`.
+Every suite gets its own disposable checkout. Per-suite stdout/exit status and a
+machine-readable summary stay in the requested output directory. With Android
+SDK 35, also compare both release binaries via
+`ANDROID_HOME=/path/to/sdk python3 tests/adversarial/v15/apk-upgrade.py old.apk new.apk`.
