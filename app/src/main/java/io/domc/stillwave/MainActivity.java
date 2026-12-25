@@ -394,13 +394,14 @@ public final class MainActivity extends Activity {
         if(walkingScene){
             text(manualLabel,manualText(manualSlider.getProgress()));stepSwitch.setChecked(s.walkSync||optIn.pending);
             stepSwitch.setEnabled(!optIn.pending&&(s.walkSync||s.stepAvailable||stepHardware));
-            int current=Math.round(s.effectiveBpm);
+            String target="Целевой темп · "+Math.round(s.effectiveBpm)+" уд/мин (плавная подстройка)";
+            String manualTarget="Цель: "+Math.round(s.walkBpm)+" уд/мин.";
             String note=optIn.pending?"Ожидаем разрешения Android…":
-                    !stepHardware&&!s.stepAvailable?"Датчик шагов не найден. Используется ручной темп.":
-                    !s.walkSync?"Ручной темп. Можно разрешить датчик шага без геолокации.":
-                    !s.stepAvailable?"Датчик недоступен. Используется ручной темп.":
-                    !s.playing?"Датчик включится во время воспроизведения прогулки.":
-                    s.walking?"Подстройка по шагам · "+current+" уд/мин":"Нет свежих шагов · сейчас "+current+" уд/мин. Ориентир — ручной темп.";
+                    !stepHardware&&!s.stepAvailable?"Датчик шагов не найден. "+manualTarget:
+                    !s.walkSync?"Ручной режим. "+manualTarget+" Можно разрешить датчик шага без геолокации.":
+                    !s.stepAvailable?"Датчик недоступен. "+manualTarget:
+                    !s.playing?"Датчик включится во время воспроизведения прогулки. "+manualTarget:
+                    s.walking?"Обнаружены шаги. "+target:"Нет свежих шагов. "+target+". Ориентир — ручной темп.";
             text(cadenceNote,note);
         }
         syncing=false;
