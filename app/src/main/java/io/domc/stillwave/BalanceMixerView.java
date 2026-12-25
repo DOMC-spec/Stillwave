@@ -8,6 +8,8 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -31,6 +33,8 @@ final class BalanceMixerView extends LinearLayout {
     private final Pad pad;
     private final TextView summary, balanceCaption, melodyCaption;
     private final MaterialSlider xSlider, ySlider;
+    private final LinearLayout exact;
+    private final Button disclosure;
     private final int surface, raised, text, muted, primary, secondary, track, marked;
     private boolean wake;
     private String previousSummary;
@@ -53,18 +57,14 @@ final class BalanceMixerView extends LinearLayout {
         addView(pad,line());
         summary=label("",14,text,true); summary.setPadding(0,dp(8),0,dp(6)); addView(summary,line());
 
-        final LinearLayout exact=new LinearLayout(context);
+        exact=new LinearLayout(context);
         exact.setOrientation(VERTICAL); exact.setVisibility(GONE);
-        final Button disclosure=new Button(context);
+        disclosure=new Button(context);
         disclosure.setAllCaps(false); disclosure.setTextSize(14); disclosure.setMinHeight(dp(48));
         disclosure.setTextColor(secondary); disclosure.setGravity(Gravity.CENTER);
         disclosure.setBackground(new RippleDrawable(ColorStateList.valueOf(track),shape(raised,16),null));
         disclosure.setText("Настроить по осям");
-        disclosure.setOnClickListener(v->{
-            boolean expand=exact.getVisibility()!=VISIBLE;
-            exact.setVisibility(expand?VISIBLE:GONE);
-            disclosure.setText(expand?"Скрыть настройку по осям":"Настроить по осям");
-        });
+        disclosure.setOnClickListener(v->setExpanded(exact.getVisibility()!=VISIBLE));
         addView(disclosure,line());
         balanceCaption=label("",14,text,true); melodyCaption=label("",14,text,true);
         balanceCaption.setPadding(0,dp(10),0,0);
@@ -73,6 +73,10 @@ final class BalanceMixerView extends LinearLayout {
         exact.addView(melodyCaption,line());
         ySlider=slider(context,secondary,false); exact.addView(ySlider,line());
         addView(exact,line()); paintState();
+    }
+    private void setExpanded(boolean expand){
+        exact.setVisibility(expand?VISIBLE:GONE);
+        disclosure.setText(expand?"Скрыть настройку по осям":"Настроить по осям");
     }
     private MaterialSlider slider(Context context,int accent,final boolean horizontal){
         MaterialSlider s=new MaterialSlider(context,accent); s.setMax(100);
@@ -203,7 +207,17 @@ final class BalanceMixerView extends LinearLayout {
             }
         }
         @Override public boolean performClick(){super.performClick();return true;}
+        @Override public boolean performAccessibilityAction(int action,Bundle args){
+            if(action==AccessibilityNodeInfo.ACTION_CLICK && isEnabled()){
+                setExpanded(true);xSlider.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null);
+                return true;
+            }
+            return super.performAccessibilityAction(action,args);
+        }
         @Override public boolean onKeyDown(int code,KeyEvent e){
+            if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER){
+                setExpanded(true);xSlider.requestFocus();return true;
+            }
             int dx=0,dy=0;
             switch(code){
                 case KeyEvent.KEYCODE_DPAD_LEFT:dx=-5;break;
@@ -212,7 +226,10 @@ final class BalanceMixerView extends LinearLayout {
                 case KeyEvent.KEYCODE_DPAD_DOWN:dy=-5;break;
                 default:return super.onKeyDown(code,e);
             }
-            edit(axes.x()+dx,axes.y()+dy);return true;
+            int nextX=axes.x()+dx,nextY=axes.y()+dy;
+            // Do not trap D-pad-only users at the edge of the field.
+            if(nextX<0||nextX>100||nextY<0||nextY>100)return super.onKeyDown(code,e);
+            edit(nextX,nextY);return true;
         }
     }
 }
