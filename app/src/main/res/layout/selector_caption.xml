@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vertical LinearLayout otherwise gives text full width and start alignment, even when its parent is centered. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center"
+    android:textAlignment="center"
+    android:textSize="12sp"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp"
+    android:includeFontPadding="false" />

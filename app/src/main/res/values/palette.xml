@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sw_background">#161519</color>
+    <color name="sw_surface">#242227</color>
+    <color name="sw_surface_high">#302D35</color>
+    <color name="sw_on_surface">#F5EFF2</color>
+    <color name="sw_muted">#C7BFC9</color>
+    <color name="sw_primary">#FFBAA7</color>
+    <color name="sw_secondary">#CFBDF1</color>
+    <color name="sw_on_accent">#342127</color>
+    <color name="sw_nav">#211F24</color>
+    <color name="sw_selected_surface">#39313E</color>
+    <color name="sw_track">#514955</color>
+</resources>

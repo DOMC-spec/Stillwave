@@ -14,7 +14,7 @@ final class Glyph extends View {
     @Override protected void onDraw(Canvas c){super.onDraw(c);int size=Math.min(getWidth(), getHeight());c.save();c.translate((getWidth()-size)/2f,(getHeight()-size)/2f);c.scale(size/24f,size/24f);
         p.setStyle(Paint.Style.STROKE);p.setColor(ink);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
         switch(icon){
-            case "brand":p.setStrokeWidth(2.4f);wave(c,9);p.setStrokeWidth(2);p.setColor(0xffcbb9ef);wave(c,15);break;
+            case "brand":p.setStrokeWidth(2.4f);wave(c,9);p.setStrokeWidth(2);p.setColor(getContext().getColor(R.color.sw_secondary));wave(c,15);break;
             case "scene":c.drawCircle(17,7,2.1f,p);poly(c,2,18,8,11,12,16,15,12,22,18);break;
             case "mix":for(int i=0;i<3;i++){float x=5+7*i,y=i==1?15:8;c.drawLine(x,3,x,y-2,p);c.drawCircle(x,y,2,p);c.drawLine(x,y+2,x,21,p);}break;
             case "timer":c.drawCircle(12,13,8,p);poly(c,12,8,12,13,15,15);c.drawLine(9,2,15,2,p);break;
