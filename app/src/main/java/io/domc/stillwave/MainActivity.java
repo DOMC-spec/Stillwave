@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     private SessionBinding binding;
     private FrameLayout stage,immersionScreen;
     private ImmersionView immersion;private boolean resumed,nightArt;
+    private AlertDialog appearanceDialog;
     private TextView immersionHint;private long gestureHintUntil;private boolean immersionWasPlaying;
     private int priorSystemUi,priorBarsBehavior,restoreBars;
     private android.window.OnBackInvokedCallback immersiveBack;
@@ -117,7 +118,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){resumed=false;if(immersion!=null)immersion.setActive(false);super.onPause();}
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
@@ -296,7 +297,7 @@ public final class MainActivity extends Activity {
         root.setVisibility(View.GONE);setImmersiveBars(true);controls.requestApplyInsets();exit.requestFocus();refresh();
     }
     private void immersionOptions(FrameLayout controls){
-        if(immersion==null)return;
+        if(immersion==null||appearanceDialog!=null)return;
         boolean printed=ui.getBoolean("immersion_print",false);
         LinearLayout form=fields();RadioGroup options=new RadioGroup(this);
         RadioButton cloth=new RadioButton(this),press=new RadioButton(this);
@@ -321,11 +322,19 @@ public final class MainActivity extends Activity {
             if(immersion!=null){immersion.setNightMode(checked);refresh();}
         });
         add(form,night);
-        dialog("Вид погружения").setView(scrollForm(form)).setPositiveButton("Готово",null).show();
+        ImmersionView under=immersion;
+        AlertDialog choices=dialog("Вид погружения").setView(scrollForm(form)).setPositiveButton("Готово",null).create();
+        appearanceDialog=choices;under.setCovered(true);
+        choices.setOnDismissListener(ignored->{
+            if(appearanceDialog==choices)appearanceDialog=null;
+            // Do not mark the Activity resumed or restart audio; only release this dialog's gate.
+            under.setCovered(false);
+        });
+        choices.show();
     }
     private void closeImmersion(){
         if(immersion==null)return;
-        removeImmersiveBack();immersion.setActive(false);stage.removeView(immersionScreen);immersionScreen=null;immersion=null;immersionHint=null;
+        removeImmersiveBack();immersion.setActive(false);if(appearanceDialog!=null)appearanceDialog.dismiss();stage.removeView(immersionScreen);immersionScreen=null;immersion=null;immersionHint=null;
         setImmersiveBars(false);root.setVisibility(View.VISIBLE);root.requestApplyInsets();
         if(immersionEntry!=null)immersionEntry.requestFocus();refresh();
     }

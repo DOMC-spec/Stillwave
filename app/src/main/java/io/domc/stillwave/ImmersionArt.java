@@ -30,7 +30,8 @@ final class ImmersionArt {
     // Geometry is evaluated once per longitudinal knot; dye strips reuse the same surface.
     private final float[] bx=new float[KNOTS+1],by=bx.clone(),wx=bx.clone(),wy=bx.clone(),hx=bx.clone(),hy=bx.clone();
     private final float[] ox=new float[4],oy=new float[4],ix=new float[4],iy=new float[4];
-    private boolean print,released;
+    private boolean print,released,softTarget;
+    private float softness;
     boolean printed(boolean value){if(print==value)return false;print=value;return true;}
     private final float[] energy=new float[CHANNELS],pending=new float[CHANNELS];
     private final int[] groups;
@@ -57,6 +58,9 @@ final class ImmersionArt {
      * The owner does not advance this model at all on silence, pause or reduced motion. */
     void advance(float dt,float rms,float low,float high,float peak){
         dt=Math.min(.09f,clamp(dt));
+        // Change the cut of the material, not the clock: switching at a long-running
+        // timestamp must not jump phases. This morph only advances on audible frames.
+        softness+=((softTarget?1f:0f)-softness)*(1f-(float)Math.exp(-dt*2.7));
         attacks.accept(dt,low,high,peak);
         envelope=smooth(envelope,response(rms),dt);
         bass=smooth(bass,response(low),dt);
@@ -124,10 +128,12 @@ final class ImmersionArt {
     }
     /** Returns true only if a new picture is needed, not on every timer tick. */
     boolean update(String name,boolean waking,float master,float[] levels){
-        return update(name,waking,master,levels,false);
+        return update(name,waking,false,master,levels,false);
     }
-    boolean update(String name,boolean waking,float master,float[] levels,boolean holdOnMute){
+    boolean update(String name,boolean waking,boolean lofi,float master,float[] levels,boolean holdOnMute){
         int next=waking?DAWN:"relax".equals(name)?COAST:"sleep".equals(name)?SLEEP:"nature".equals(name)?GROVE:"walk".equals(name)?WALK:FOCUS;
+        softTarget=lofi&&(next==FOCUS||next==WALK);
+        if(next!=FOCUS&&next!=WALK)softness=0; // waking and quiet scenes never inherit an active style
         boolean changed=scene!=next;
         scene=next;lit=false;
         java.util.Arrays.fill(pending,0f);
@@ -201,6 +207,8 @@ final class ImmersionArt {
         float swing=amp*sin(time),turn=amp*sin(time*.78),glide=amp*sin(time*.53);
         float bend=amp*(.84f*bass+.23f*attacks.beat()),gloss=amp*(.82f*treble+.37f*attacks.note()),push=amp*accent;
         float phase=(scene==WALK?1.54f:scene==COAST?.71f:scene==SLEEP?-.45f:scene==GROVE?.98f:scene==DAWN?-1.03f:0);
+        // Lo-fi rotates the fold towards its broad face and softens the fast bass bend.
+        phase+=amp*.66f*softness;bend*=1-.32f*softness;
         float dye=.24f*energy[TREES]+.15f*energy[FIRE],taut=.12f*energy[WATER]-.06f*energy[WIND];
         for(int i=0;i<=KNOTS;i++){
             float u=i/(float)KNOTS,belly=sin(PI*u);
@@ -226,6 +234,7 @@ final class ImmersionArt {
             curr.trace(g,KNOTS,0,false);
             float light=.5f+.5f*cos(TAU*(v*1.04-.73+.025*glide+.045*gloss));
             int dyeColor=blend(c[4],c[7],.5f+.43f*cos(PI*v)+dye*.14f);
+            if(softness>0)dyeColor=blend(dyeColor,c[7],.23f*softness);
             int face=blend(c[3],dyeColor,.17f+.83f*light);
             face=blend(face,c[5],light*light*(.57f+.13f*energy[MUSIC])*(.53f+.47f*v));
             float lip=Math.max(0,1-Math.abs(v-(.76f+.027f*turn+.025f*gloss))/.12f);
@@ -254,6 +263,9 @@ final class ImmersionArt {
         float y=.51f-sceneBias+.042f*swing+.063f*amp*panY;
         float opening=.115f+amp*(.072f*bass+.066f*accent+.084f*attacks.beat())+.032f*energy[WATER];
         float skew=.14f+.065f*swing+amp*(.054f*treble+.057f*attacks.note())+.043f*energy[WIND];
+        // Less skew, a wider aperture and shallower attacks suggest a softer paper relief.
+        skew-=amp*.11f*softness;
+        opening+=amp*softness*(.035f-.045f*attacks.beat());
         for(int i=0;i<4;i++){
             int sx=i==0||i==3?-1:1,sy=i<2?-1:1;
             float k=amp*sin(time*.72+i*1.57);

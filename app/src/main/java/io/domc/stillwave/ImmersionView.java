@@ -23,7 +23,7 @@ final class ImmersionView extends View {
     private final int slop;
     private Supplier<AudioVisualSignal.Frame> source;
     private long nextFrame;
-    private boolean active=true,attached,aggregateVisible,playing,frameQueued,dragged;
+    private boolean active=true,covered,attached,aggregateVisible,playing,frameQueued,dragged;
     private int pointer=-1;
     private float downX,downY,originX,originY,clickX=.5f,clickY=.5f;
     private final Runnable frame=()->{
@@ -43,15 +43,17 @@ final class ImmersionView extends View {
     }
     void setPlayback(PlaybackService.State s){
         playing=s!=null&&s.playing&&!s.loading;
-        boolean changed=s!=null&&art.update(s.scene,s.waking,playing?s.masterVolume:0,s.levels,true);
+        boolean changed=s!=null&&art.update(s.scene,s.waking,s.lofi,playing?s.masterVolume:0,s.levels,true);
         reconcile(changed);
     }
     void setPrinted(boolean value){reconcile(art.printed(value));}
     void setNightMode(boolean enabled){reconcile(art.night(enabled));}
     void setActive(boolean enabled){if(active!=enabled){active=enabled;reconcile(true);}}
 
+    // Independent of the Activity lifecycle: a dialog can appear without onPause.
+    void setCovered(boolean value){if(covered!=value){covered=value;reconcile(!covered);}}
     private boolean visibleNow(){
-        return attached&&active&&aggregateVisible&&getWindowVisibility()==VISIBLE&&isShown();
+        return attached&&active&&!covered&&aggregateVisible&&hasWindowFocus()&&getWindowVisibility()==VISIBLE&&isShown();
     }
     private boolean eligible(){return visibleNow()&&playing&&art.hasEnergy()&&source!=null&&ValueAnimator.areAnimatorsEnabled();}
     private static boolean audible(AudioVisualSignal.Frame f){
@@ -123,6 +125,9 @@ final class ImmersionView extends View {
     }
     @Override public void onVisibilityAggregated(boolean visible){
         super.onVisibilityAggregated(visible);aggregateVisible=visible;reconcile(visible);
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);reconcile(focused);
     }
     @Override protected void onWindowVisibilityChanged(int visibility){
         super.onWindowVisibilityChanged(visibility);reconcile(visibility==VISIBLE);
