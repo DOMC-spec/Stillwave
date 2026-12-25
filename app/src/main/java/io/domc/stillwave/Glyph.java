@@ -25,6 +25,9 @@ final class Glyph extends View {
             case "relax":wave(c,10);wave(c,15);break;
             case "sleep":q.reset();q.moveTo(16.4f,3.8f);q.cubicTo(7,1,1,13,8.2f,19);q.cubicTo(12,22,18,20.8f,20.5f,16.9f);q.cubicTo(12,17.4f,9.3f,9.8f,16.4f,3.8f);c.drawPath(q,p);break;
             case "nature":q.reset();q.moveTo(5,17);q.cubicTo(0,9,13,4,20,4);q.cubicTo(20,14,15,21,6,18);c.drawPath(q,p);c.drawLine(3,21,14,10,p);break;
+            case "settings":
+                c.drawCircle(12,12,5.6f,p);c.drawCircle(12,12,2.1f,p);
+                for(int i=0;i<8;i++){c.save();c.rotate(i*45,12,12);c.drawLine(12,3,12,6.4f,p);c.restore();}break;
             case "info":c.drawCircle(12,12,8.6f,p);c.drawLine(12,11,12,16,p);p.setStyle(Paint.Style.FILL);c.drawCircle(12,7.6f,1.1f,p);break;
             case "saved":poly(c,6,20,6,4,18,4,18,20,12,16,6,20);break;
             case "arrow":poly(c,10,6,16,12,10,18);break;

@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private final Part[] modeParts=new Part[4];private final TextView[] modeLabels=new TextView[4];private final Glyph[] modeIcons=new Glyph[4];
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
     private int appliedPalette;
+    private BalanceMixerView balanceMixer;
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
@@ -113,7 +114,7 @@ public final class MainActivity extends Activity {
     private LinearLayout box(int color,int radius){LinearLayout l=col();l.setBackground(shape(color,radius));pad(l,16,15);return l;}
     private void go(int next){if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
     private void build(){
-        root.removeAllViews();sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
+        root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
         scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(FULL,0,1f));
@@ -121,7 +122,7 @@ public final class MainActivity extends Activity {
         body=col();int sw=getResources().getConfiguration().screenWidthDp;int margin=sw<365?16:21;
         pad(body,margin,0);wrap.addView(body,lp(sw>600?600:FULL,WR));gap(body,6);
         LinearLayout head=row();head.setMinimumHeight(d(55));Glyph mark=new Glyph(this,"brand",color(R.color.sw_primary));head.addView(mark,lp(29,29));gap(head,8);
-        TextView app=tx("Stillwave",24,color(R.color.sw_on_surface),true);app.setLetterSpacing(-.04f);weight(head,app,WR);head.addView(iconButton("info","О приложении и источниках звуков",color(R.color.sw_surface),color(R.color.sw_muted),this::showAbout),lp(48,48));add(body,head);gap(body,12);
+        TextView app=tx("Stillwave",24,color(R.color.sw_on_surface),true);app.setLetterSpacing(-.04f);weight(head,app,WR);head.addView(iconButton("settings","Настройки",color(R.color.sw_surface),color(R.color.sw_muted),this::showSettings),lp(48,48));add(body,head);gap(body,12);
         if(tab==0)scenePage();if(tab==1)mixerPage();if(tab==2)timersPage();
         errorText=tx("",14,color(R.color.sw_primary),false);errorText.setVisibility(View.GONE);add(body,errorText);gap(body,20);
         nav=row();nav.setMinimumHeight(d(76));nav.setBackgroundColor(color(R.color.sw_nav));pad(nav,10,4);
@@ -164,7 +165,7 @@ public final class MainActivity extends Activity {
         LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
         adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
         Part mixer=new Part(color(R.color.sw_surface),17,()->{scrollPositions[0]=scroll.getScrollY();sceneMixerExpanded=!sceneMixerExpanded;build();});pad(mixer,13,9);mixer.addView(new Glyph(this,"mix",color(R.color.sw_secondary)),lp(23,23));gap(mixer,10);weight(mixer,tx(sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер",15,color(R.color.sw_on_surface),true),WR);mixer.addView(new Glyph(this,"arrow",color(R.color.sw_muted)),lp(18,18));asButton(mixer,sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер и настроить уровни");add(body,mixer);
-        if(sceneMixerExpanded){gap(body,6);addMixerSliders();gap(body,6);add(body,wordButton("Мои сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));}
+        if(sceneMixerExpanded){gap(body,6);addMixerView();gap(body,6);add(body,wordButton("Мои сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));}
         gap(body,10);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
     /** Reflow at larger system font sizes, rather than truncating names or shrinking accessible text. */
@@ -183,10 +184,21 @@ public final class MainActivity extends Activity {
     }
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
-        heading("СТУДИЯ  /  02","Микшер","Настрой каждый слой. Ноль полностью выключает звук.");
-        addMixerSliders();gap(body,12);transport(body);gap(body,18);
+        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Выбери баланс шума, океана и музыки одним движением.":"Настрой каждый слой. Ноль полностью выключает звук.");
+        addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
+    }
+    private void addMixerView(){
+        boolean padMode=MixerPresentation.isPad(ui);
+        add(body,wordButton("Вид микшера · "+(padMode?"Баланс":"Подробный"),color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::showSettings));
+        gap(body,7);
+        if(!padMode){addMixerSliders();return;}
+        balanceMixer=new BalanceMixerView(this,new BalanceMixerView.Listener(){
+            public void noise(float white,float ocean){if(service!=null)service.setNoiseBalance(white,ocean);}
+            public void music(float level){if(service!=null){PlaybackService.State state=service.snapshot();service.setLevel(state.waking?MixProfile.WAKE_MUSIC:MixProfile.SLEEP_MUSIC,level);}}
+        });
+        add(body,balanceMixer);
     }
     private void addMixerSliders(){
         LinearLayout sheet=box(color(R.color.sw_surface),23);int count=0;for(int i=0;i<LAYERS.length;i++){
@@ -226,6 +238,7 @@ public final class MainActivity extends Activity {
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         if(s!=null)for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null&&!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
+        if(balanceMixer!=null&&s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[s.waking?MixProfile.WAKE_MUSIC:MixProfile.SLEEP_MUSIC],s.waking);
         long alarm=nextAlarm();text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+". Проверь системное разрешение перед сном.":"Нет предстоящего будильника");
         if(timerLabel!=null)text(timerLabel,timer);
         if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
@@ -302,6 +315,18 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Отмена",null).setNeutralButton("Удалить",(x,z)->dialog("Удалить микс?").setMessage("Микс «"+name+"» исчезнет с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(y,k)->{mixes.edit().remove(name).apply();toast("Микс удалён");}).show());
             if(m!=null)d.setPositiveButton("Загрузить",(x,z)->withService(()->{service.applyMix(m.scene,m.levels);toast("Загружено: "+name);}));d.show();
         }).setNegativeButton("Закрыть",null).show();
+    }
+    private void showSettings(){
+        final int[] choice={MixerPresentation.isPad(ui)?1:0};
+        String[] options={"Подробный — все уровни отдельно","Баланс — двумерный регулятор"};
+        dialog("Настройки · Вид микшера").setSingleChoiceItems(options,choice[0],(a,i)->choice[0]=i)
+            .setNegativeButton("Отмена",null).setNeutralButton("О приложении",(a,i)->showAbout())
+            .setPositiveButton("Готово",(a,i)->{
+                boolean next=choice[0]==1;
+                if(next!=MixerPresentation.isPad(ui)){
+                    MixerPresentation.setPad(ui,next);scrollPositions[tab]=scroll.getScrollY();build();
+                }
+            }).show();
     }
     private void showAbout(){
         dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация учитывает только местное время. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();

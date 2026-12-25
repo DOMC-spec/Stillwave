@@ -5,7 +5,7 @@ import java.util.Arrays;
 /** Per-session sliders in user space, independent from safe normalized output gains. */
 final class MixProfile {
     static final String[] KEYS={"rain","ocean","forest","wind","white_noise","brown_noise","sleep_music","wake_music"};
-    static final int SLEEP_MUSIC=6, WAKE_MUSIC=7;
+    static final int OCEAN=1, WHITE_NOISE=4, SLEEP_MUSIC=6, WAKE_MUSIC=7;
     private static final String[] NAMES={"focus","relax","sleep","nature"};
     private static final float[][] PRESETS={
         {.58f,0,.24f,.12f,.18f,0,0,0}, {.20f,.68f,.36f,.18f,0,0,0,0},

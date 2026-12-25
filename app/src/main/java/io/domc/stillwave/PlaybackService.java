@@ -103,6 +103,13 @@ public final class PlaybackService extends Service {
             error="";engine.layer(index,level01,now(),playing?SLIDER_MS:0);wakeTick();
         }
     }
+    public void setNoiseBalance(float white,float ocean){
+        if(!MixProfile.valid(white)||!MixProfile.valid(ocean))return;
+        profile.set(MixProfile.WHITE_NOISE,white);profile.set(MixProfile.OCEAN,ocean);
+        error="";long at=now(),duration=playing?SLIDER_MS:0;
+        engine.layer(MixProfile.WHITE_NOISE,white,at,duration);
+        engine.layer(MixProfile.OCEAN,ocean,at,duration);wakeTick();
+    }
     public void setAdaptive(boolean enabled){
         if(profile.adaptive==enabled)return;
         profile.adaptive=enabled;retarget(SCENE_MS);
