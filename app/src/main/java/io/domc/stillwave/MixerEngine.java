@@ -38,9 +38,8 @@ final class MixerEngine {
     MixerEngine(Context context,Failure failure,Runnable changed){
         this.context=context;this.failure=failure;this.changed=changed;
         for(int i=0;i<ids.length;i++){
-            String key=MixProfile.KEYS[i];
-            if(live(i)){available[i]=true;continue;}
-            String resource="sleep_recording".equals(key)?"sleep_music":"wake_recording".equals(key)?"wake_music":key;
+            String resource=MixProfile.recordingKey(MixProfile.KEYS[i]);
+            if(resource==null){available[i]=true;continue;}
             ids[i]=context.getResources().getIdentifier(resource,"raw",context.getPackageName());
             available[i]=ids[i]!=0;
         }
