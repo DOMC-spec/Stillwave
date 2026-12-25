@@ -23,7 +23,8 @@ public final class MainActivity extends Activity {
     private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Прогулка, не выходя из дома."};
     private static final String[] LAYERS={"Дождь","Океан","Лес","Ветер","Белый шум","Коричневый шум"};
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private PlaybackService service; private boolean bound,visible;
+    private PlaybackService service; private boolean visible;
+    private SessionBinding binding;
     private LinearLayout root,body,nav; private ScrollView scroll;
     private TextView sceneName,sceneSub,sceneNo,badge,sessionStatus,adaptCaption,timerLabel,alarmLabel,playText,errorText;
     private Glyph playIcon; private Part playPart,stopPart;private WaveArt art; private Switch adapt;
@@ -34,10 +35,26 @@ public final class MainActivity extends Activity {
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
-    private final ServiceConnection connection=new ServiceConnection(){
-        @Override public void onServiceConnected(ComponentName n,IBinder b){service=((PlaybackService.LocalBinder)b).getService();refresh();}
-        @Override public void onServiceDisconnected(ComponentName n){service=null;refresh();}
-    };
+    /** Retain the application-context binding across rotation, not an Activity or any View. */
+    private static final class SessionBinding implements ServiceConnection {
+        private final Context app;
+        private MainActivity display;
+        private PlaybackService live;
+        private boolean bound;
+        SessionBinding(Context app){this.app=app;}
+        void attach(MainActivity next){
+            display=next;
+            if(!bound)bound=app.bindService(new Intent(app,PlaybackService.class),this,Context.BIND_AUTO_CREATE);
+            publish();
+        }
+        void detach(MainActivity old,boolean retain){
+            if(display==old)display=null;
+            if(!retain&&bound){app.unbindService(this);bound=false;live=null;}
+        }
+        void publish(){if(display!=null){display.service=live;display.refresh();}}
+        @Override public void onServiceConnected(ComponentName n,IBinder b){live=((PlaybackService.LocalBinder)b).getService();publish();}
+        @Override public void onServiceDisconnected(ComponentName n){live=null;publish();}
+    }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
@@ -50,11 +67,14 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
         setContentView(root);root.requestApplyInsets();build();
-        bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);
+        binding=(SessionBinding)getLastNonConfigurationInstance();
+        if(binding==null)binding=new SessionBinding(getApplicationContext());
+        binding.attach(this);
     }
     @Override protected void onStart(){super.onStart();visible=true;checkedAlarmAt=-10_000L;handler.post(tick);}
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(bound)unbindService(connection);bound=false;service=null;super.onDestroy();}
+    @Override public Object onRetainNonConfigurationInstance(){return binding;}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putInt("tab",tab);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -112,7 +132,7 @@ public final class MainActivity extends Activity {
         gap(body,10);sessionStatus=tx("",13,MUTED,false);add(body,sessionStatus);
     }
     private void transport(LinearLayout into){
-        LinearLayout controls=row();playPart=new Part(PEACH,19,()->withService(()->{if(service.snapshot().playing)service.pause();else service.play();}));
+        LinearLayout controls=row();playPart=new Part(PEACH,19,()->withService(()->{PlaybackService.State s=service.snapshot();if(s.playing||s.loading)service.pause();else service.play();}));
         pad(playPart,10,10);playIcon=new Glyph(this,"play",INK);playPart.addView(playIcon,lp(22,22));gap(playPart,7);playText=tx("Слушать",17,INK,true);playPart.addView(playText);asButton(playPart,"Слушать");weight(controls,playPart,WR);gap(controls,8);
         stopPart=iconButton("stop","Остановить звук и сбросить таймер",LIFT,TEXT,()->withService(()->service.stopPlayback()));controls.addView(stopPart,lp(53,50));add(into,controls);
     }
@@ -141,7 +161,7 @@ public final class MainActivity extends Activity {
         add(body,wordButton("Снять таймер сессии",LIFT,TEXT,()->withService(()->service.clearTimers())));gap(body,17);
         LinearLayout wake=box(PANEL,20);add(wake,eyebrow("ПРОБУЖДЕНИЕ"));gap(wake,5);add(wake,tx("Мягкий будильник",21,TEXT,true));gap(wake,4);
         add(wake,tx("Один раз включит выбранную сцену с плавным нарастанием. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,MUTED,false));gap(wake,8);
-        alarmLabel=tx("",14,LILAC,true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",LIFT,TEXT,this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",PANEL,MUTED,()->{if(AlarmScheduler.nextAt(this)>0){AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}else toast("Будильник не установлен");refresh();}));add(body,wake);
+        alarmLabel=tx("",14,LILAC,true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",LIFT,TEXT,this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",PANEL,MUTED,()->{AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}));add(body,wake);
     }
     private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(PANEL,20);add(item,tx(title,20,TEXT,true));gap(item,4);add(item,tx(desc,14,MUTED,false));gap(item,10);add(item,wordButton(action,LIFT,TEXT,r));add(body,item);gap(body,9);}
     private void withService(Runnable act){if(service==null){toast("Проигрыватель ещё подключается");return;}act.run();refresh();}
@@ -153,17 +173,17 @@ public final class MainActivity extends Activity {
     private String alarmClock(long t){return new SimpleDateFormat("d MMM, HH:mm",new Locale("ru","RU")).format(new Date(t));}
     private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     private void refresh(){
-        PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing;
+        PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
-        if(art!=null){art.update(n,playing&&visible);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  04",n+1));text(badge,s==null?"Загрузка":playing?"Играет":"Тихо");}
+        if(art!=null){art.update(n,playing&&visible);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  04",n+1));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
         if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<4;i++){boolean on=i==n;int co=on?INK:MUTED;modeParts[i].setBackground(surface(on?LILAC:PANEL,17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
-        if(playPart!=null){String title=playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing?"pause":"play",INK);playPart.setContentDescription(playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);}
-        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Ручные уровни важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
+        if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",INK);playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);}
+        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         if(s!=null)for(int i=0;i<6;i++)if(sliders[i]!=null&&!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
-        long alarm=nextAlarm();text(alarmLabel,alarm>0?"Следующий сигнал: "+alarmClock(alarm):"Будильник не установлен");
+        long alarm=nextAlarm();text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+". Проверь системное разрешение перед сном.":"Нет предстоящего будильника");
         if(timerLabel!=null)text(timerLabel,timer);
-        if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"Будильник "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
+        if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(errorText!=null){String error=s==null?"":s.error;errorText.setVisibility(error==null||error.isEmpty()?View.GONE:View.VISIBLE);if(error!=null&&!error.isEmpty())text(errorText,error);}
     }
     private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
@@ -184,7 +204,7 @@ public final class MainActivity extends Activity {
     }
     private void alarmDialog(){
         if(!AlarmScheduler.canSchedule(this)){
-            dialog("Разрешить точный будильник?").setMessage("Для пробуждения в выбранное время Android требует разрешить точные будильники. После выдачи вернись сюда и выбери время. Микшер и таймеры работают и без разрешения.").setNegativeButton("Не сейчас",null).setPositiveButton("В настройки",(a,b)->{try{AlarmScheduler.requestPermission(this);}catch(RuntimeException e){toast("Открой системные настройки точных будильников");}}).show();return;
+            dialog("Разрешить точный будильник?").setMessage("Будильник не установлен. Разреши точные будильники: Настройки → Приложения → Специальный доступ → Будильники и напоминания. Затем вернись сюда и выбери время. Микшер и таймеры работают и без разрешения. Для важных пробуждений используй штатное приложение «Часы».").setNegativeButton("Не сейчас",null).setPositiveButton("В настройки",(a,b)->{if(!AlarmScheduler.requestPermission(this))toast("Открой вручную: Настройки → Приложения → Специальный доступ → Будильники и напоминания");}).show();return;
         }
         Calendar c=Calendar.getInstance();long now=nextAlarm();if(now>0)c.setTimeInMillis(now);
         int h=now>0?c.get(Calendar.HOUR_OF_DAY):ui.getInt("alarmH",7),m=now>0?c.get(Calendar.MINUTE):ui.getInt("alarmM",0);
@@ -193,12 +213,31 @@ public final class MainActivity extends Activity {
     private void chooseAlarmScene(int h,int m){
         LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,TEXT,true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
         gap(f,8);TextView target=tx("",15,TEXT,true);add(f,target);SeekBar gain=new SeekBar(this);gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));gain.setMinimumHeight(d(48));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
-        long planned=AlarmTime.next(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
-        add(f,tx("План: "+alarmClock(planned)+", один раз. После перезагрузки установи его заново. Системная громкость не меняется.",14,MUTED,false));
-        dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,b)->{int id=scenes.getSelectedItemPosition(),v=gain.getProgress();if(AlarmScheduler.schedule(this,h,m,IDS[id],v/100f)){ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",v).apply();alarmChanged();toast("Будильник установлен: "+alarmClock(nextAlarm()));}else toast("Не удалось поставить будильник. Проверь разрешение.");refresh();}).show();
+        final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
+        TextView planned=tx(alarmPreviewText(preview[0],false),14,MUTED,false);add(f,planned);
+        AlertDialog confirm=dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",null).create();
+        confirm.setOnShowListener(x->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
+                preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
+                text(planned,alarmPreviewText(preview[0],true));return;
+            }
+            int id=scenes.getSelectedItemPosition(),targetGain=gain.getProgress();
+            if(AlarmScheduler.scheduleAt(this,preview[0],IDS[id],targetGain/100f)){
+                ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).apply();
+                confirm.dismiss();alarmChanged();toast("Будильник установлен: "+alarmClock(preview[0].at));
+            }else if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
+                preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
+                text(planned,alarmPreviewText(preview[0],true));
+            }else{toast("Не удалось поставить будильник. Проверь разрешение.");alarmChanged();}
+        }));confirm.show();
+    }
+    private String alarmPreviewText(AlarmTime.Preview p,boolean updated){
+        String date=java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm",new Locale("ru","RU"))
+                .format(java.time.Instant.ofEpochMilli(p.at).atZone(p.zone));
+        return (updated?"Время или часовой пояс изменились. Подтверди новый план ещё раз.\n":"")+"План: "+date+", один раз. После перезагрузки установи его заново. Системная громкость не меняется.";
     }
     private void saveDialog(){
-        if(service==null){toast("Дождись подключения проигрывателя");return;}PlaybackService.State s=service.snapshot();String value=MixPreset.encode(s.scene,s.levels);
+        if(service==null){toast("Дождись подключения проигрывателя");return;}PlaybackService.State s=service.snapshot();String value=MixPreset.encode(s.scene,s.baseLevels);
         LinearLayout f=fields();EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});input.setHint("Например, «Дождь у окна»");input.setContentDescription("Название микса");add(f,input);
         AlertDialog dlg=dialog("Название микса").setView(f).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dlg.setOnShowListener(x->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String name=input.getText().toString().trim();if(name.isEmpty()){input.setError("Введи название");return;}dlg.dismiss();
