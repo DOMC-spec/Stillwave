@@ -84,11 +84,11 @@ final class BalanceMixerView extends LinearLayout {
         s.setContentDescription(horizontal?"Баланс: 0 — белый шум, 100 — океан":"Громкость музыки");
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
-                if(fromUser)edit(horizontal?progress:axes.x(),horizontal?axes.y():progress);
+                if(fromUser)edit(horizontal?progress:axes.x(),horizontal?axes.y():progress,horizontal,!horizontal);
             }
             @Override public void onStartTrackingTouch(SeekBar b){}
             @Override public void onStopTrackingTouch(SeekBar b){
-                int p=b.getProgress();if(p==0||p==100)edit(horizontal?p:axes.x(),horizontal?axes.y():p);
+                int p=b.getProgress();if(p==0||p==100)edit(horizontal?p:axes.x(),horizontal?axes.y():p,horizontal,!horizontal);
             }
         });return s;
     }
@@ -103,8 +103,8 @@ final class BalanceMixerView extends LinearLayout {
         if(!pad.touchActive())axes.sync(white,ocean,melody);
         paintState();
     }
-    private void edit(int x,int y){
-        boolean changedX=axes.moveX(x), changedY=axes.moveY(y);
+    private void edit(int x,int y,boolean editX,boolean editY){
+        boolean changedX=editX&&axes.moveX(x), changedY=editY&&axes.moveY(y);
         // Keep both command values before any synchronous callback can repaint the view.
         float white=axes.white()/100f, ocean=axes.ocean()/100f, level=axes.y()/100f;
         if(changedX)listener.noise(white,ocean);
@@ -189,7 +189,7 @@ final class BalanceMixerView extends LinearLayout {
         private void point(float x,float y){
             int mix=Math.round((x-left()-inset())/run()*100);
             int music=Math.round((1-(y-top()-inset())/run())*100);
-            edit(mix,music);
+            edit(mix,music,true,true);
         }
         private void release(){
             pointer=-1;setPressed(false);if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);invalidate();
@@ -235,7 +235,7 @@ final class BalanceMixerView extends LinearLayout {
             int nextX=Math.max(0,Math.min(100,axes.x()+dx)),nextY=Math.max(0,Math.min(100,axes.y()+dy));
             // Do not trap D-pad-only users at the edge of the field.
             if(nextX==axes.x()&&nextY==axes.y())return super.onKeyDown(code,e);
-            edit(nextX,nextY);return true;
+            edit(nextX,nextY,dx!=0,dy!=0);return true;
         }
     }
 }
