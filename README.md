@@ -62,7 +62,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 ## Проверки и состояние
 
 - Нативная сборка APK, проверка криптографической подписи и независимое ревью исходников по двум направлениям (Standards и Spec) выполнены.
-- SHA-256 первой проверенной сборки: `39a6cb8cfe46490a76d47e90ff77db940c10dc53109f75418025d8739b492967`.
+- SHA-256 проверенной сборки 1.2.0: `c67ca50aa5fb1684092cc4c6e327a118b52a6bf604cebaa7062ce69dbae890f3`. Подробный [протокол 1.2](docs/TEST-REPORT-1.2.md).
 - Есть воспроизводимые локальные JVM-тесты модели переходов, уровней, таймеров, сериализации миксов и расчёта времени будильника:
 
 ```bash
@@ -71,6 +71,8 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 ./tools/test-alarm.sh
 ./tools/test-balance-axes.sh
 ./tools/test-output-controls.sh
+./tools/test-endless-music.sh
+./tools/test-immersion.sh
 python3 tests/ui/theme_layout_test.py
 ```
 
@@ -80,7 +82,7 @@ python3 tests/ui/theme_layout_test.py
 
 ## Документация
 
-- [Спецификация](docs/SPEC.md) · [Обновление 1.2](docs/UPDATE-1.2-SPEC.md) · [Обновление 1.1](docs/UPDATE-1.1-SPEC.md) · [Отчёт 1.1](docs/TEST-REPORT-1.1.md) · [Карта файлов](docs/FILE-MAP.md) · [Реализация и отложенные проверки](docs/TICKETS.md)
+- [Спецификация](docs/SPEC.md) · [Обновление 1.2](docs/UPDATE-1.2-SPEC.md) · [Обновление 1.1](docs/UPDATE-1.1-SPEC.md) · [Отчёт 1.2](docs/TEST-REPORT-1.2.md) · [Отчёт 1.1](docs/TEST-REPORT-1.1.md) · [Карта файлов](docs/FILE-MAP.md) · [Реализация и отложенные проверки](docs/TICKETS.md)
 - [Поведение воспроизведения](docs/PLAYBACK.md) · [Происхождение и лицензии аудио](docs/AUDIO-LICENSES.md)
 
 Шесть природных и шумовых записей имеют CC0-дедикацию; их авторы, источники и обработка перечислены в документации. Приложение не содержит сторонней музыки, не использует облачный генератор, не собирает данные датчиков и не даёт медицинских рекомендаций.
