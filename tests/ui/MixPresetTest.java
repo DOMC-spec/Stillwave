@@ -23,6 +23,7 @@ public final class MixPresetTest {
     ok("3|sleep|0,8,31,75,99,100,37,23,0,0,83,0,0,0,0,21,0,35".equals(current),"v3");
     MixPreset saved=MixPreset.parse(current);ok(saved!=null&&Arrays.equals(prior.levels,saved.levels),"18 channel roundtrip");
     for(String invalid:new String[]{"","2|sleep|0,8,31,75,99,100","3|sleep|0,8,31,75,99,100,37,23","1|sleep|0,8,31,75,99,100,37,23","2|sleep|0,8,31,75,99,100,37,101","1|???|0,8,31,75,99,100","1|focus|0,8,31","1|focus|0,8,31,75,99,101","1|focus|x,8,31,75,99,100"})ok(MixPreset.parse(invalid)==null,invalid);
+    for(Object corrupted:new Object[]{Integer.valueOf(7), Boolean.TRUE, Float.valueOf(.3f), java.util.Collections.singleton("1|sleep|0,8,31,75,99,100")}) ok(MixPreset.parse(corrupted)==null,"wrong SharedPreferences value type");
     System.out.println("Saved mix v1/v2 silent migration, v3 roundtrip and invalid-data cases passed.");
   }
 }

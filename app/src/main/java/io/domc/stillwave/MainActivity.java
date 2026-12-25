@@ -422,7 +422,7 @@ public final class MainActivity extends Activity {
         ArrayList<String> names=new ArrayList<>(mixes.getAll().keySet());Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
         if(names.isEmpty()){dialog("Мои миксы").setMessage("Здесь будут твои настройки. Выставь уровни в микшере и нажми «Сохранить текущий микс».").setPositiveButton("Понятно",null).show();return;}
         dialog("Мои миксы").setItems(names.toArray(new String[0]),(a,i)->{
-            String name=names.get(i);MixPreset m=MixPreset.parse(mixes.getString(name,null));AlertDialog.Builder d=dialog(name).setMessage(m==null?"Запись повреждена. Её можно удалить.":"Сцена «"+NAMES[sceneIndex(m.scene)]+"». Загрузка вернёт сохранённые уровни.")
+            String name=names.get(i);MixPreset m=MixPreset.parse(mixes.getAll().get(name));AlertDialog.Builder d=dialog(name).setMessage(m==null?"Запись повреждена. Её можно удалить.":"Сцена «"+NAMES[sceneIndex(m.scene)]+"». Загрузка вернёт сохранённые уровни.")
                 .setNegativeButton("Отмена",null).setNeutralButton("Удалить",(x,z)->dialog("Удалить микс?").setMessage("Микс «"+name+"» исчезнет с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(y,k)->{mixes.edit().remove(name).apply();toast("Микс удалён");}).show());
             if(m!=null)d.setPositiveButton("Загрузить",(x,z)->withService(()->{service.applyMix(m.scene,m.levels);toast("Загружено: "+name);}));d.show();
         }).setNegativeButton("Закрыть",null).show();
