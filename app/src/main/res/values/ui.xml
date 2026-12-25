@@ -19,6 +19,7 @@
     <style name="SwDialog" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">@color/sw_primary</item>
         <item name="android:colorControlActivated">@color/sw_primary</item>
+        <item name="android:windowBackground">@drawable/sw_dialog_surface</item>
         <item name="android:colorBackgroundFloating">@color/sw_surface</item>
     </style>
 </resources>

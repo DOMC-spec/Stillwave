@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private long checkedAlarmAt=-10_000L,cachedAlarmAt;
     private final Part[] modeParts=new Part[4];private final TextView[] modeLabels=new TextView[4];private final Glyph[] modeIcons=new Glyph[4];
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
+    private int appliedPalette;
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
@@ -65,12 +66,12 @@ public final class MainActivity extends Activity {
         root=col();root.setBackgroundColor(color(R.color.sw_background));
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
-        setContentView(root);root.requestApplyInsets();build();
+        appliedPalette=paletteSignature();setContentView(root);root.requestApplyInsets();build();
         binding=(SessionBinding)getLastNonConfigurationInstance();
         if(binding==null)binding=new SessionBinding(getApplicationContext());
         binding.attach(this);
     }
-    @Override protected void onStart(){super.onStart();visible=true;checkedAlarmAt=-10_000L;handler.post(tick);}
+    @Override protected void onStart(){super.onStart();if(appliedPalette!=paletteSignature()){recreate();return;}visible=true;checkedAlarmAt=-10_000L;handler.post(tick);}
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
@@ -78,6 +79,11 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
+    private int paletteSignature(){
+        int h=17;
+        for(int role:new int[]{R.color.sw_background,R.color.sw_surface,R.color.sw_surface_high,R.color.sw_on_surface,R.color.sw_muted,R.color.sw_primary,R.color.sw_secondary,R.color.sw_on_accent,R.color.sw_nav,R.color.sw_selected_surface,R.color.sw_track})h=31*h+color(role);
+        return h;
+    }
     private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     private int d(float n){return Math.round(getResources().getDisplayMetrics().density*n);}
@@ -118,8 +124,18 @@ public final class MainActivity extends Activity {
         TextView app=tx("Stillwave",24,color(R.color.sw_on_surface),true);app.setLetterSpacing(-.04f);weight(head,app,WR);head.addView(iconButton("info","О приложении и источниках звуков",color(R.color.sw_surface),color(R.color.sw_muted),this::showAbout),lp(48,48));add(body,head);gap(body,12);
         if(tab==0)scenePage();if(tab==1)mixerPage();if(tab==2)timersPage();
         errorText=tx("",14,color(R.color.sw_primary),false);errorText.setVisibility(View.GONE);add(body,errorText);gap(body,20);
-        nav=row();nav.setBackgroundColor(color(R.color.sw_nav));pad(nav,10,5);String[] ns={"Сцена","Микшер","Таймеры"},icons={"scene","mix","timer"};
-        for(int i=0;i<3;i++){final int id=i;Part p=new Part(tab==i?color(R.color.sw_selected_surface):0x00000000,18,()->go(id));p.setOrientation(LinearLayout.VERTICAL);pad(p,2,4);int co=tab==i?color(R.color.sw_secondary):color(R.color.sw_muted);p.addView(new Glyph(this,icons[i],co),lp(23,23));gap(p,1);caption(p,ns[i],co,tab==i);p.setSelected(i==tab);asButton(p,ns[i]);weight(nav,p,WR);if(i<2)gap(nav,5);}
+        nav=row();nav.setMinimumHeight(d(76));nav.setBackgroundColor(color(R.color.sw_nav));pad(nav,10,4);
+        String[] ns={"Сцена","Микшер","Таймеры"},icons={"scene","mix","timer"};
+        for(int i=0;i<ns.length;i++){
+            final int id=i;boolean selected=tab==i;
+            int co=color(selected?R.color.sw_secondary:R.color.sw_muted);
+            Part p=new Part(Color.TRANSPARENT,20,()->go(id));p.setOrientation(LinearLayout.VERTICAL);pad(p,2,4);
+            FrameLayout indicator=new FrameLayout(this);
+            if(selected)indicator.setBackground(shape(color(R.color.sw_selected_surface),16));
+            indicator.addView(new Glyph(this,icons[i],co),new FrameLayout.LayoutParams(d(24),d(24),Gravity.CENTER));
+            p.addView(indicator,lp(60,32));gap(p,4);caption(p,ns[i],co,selected);
+            p.setSelected(selected);asButton(p,ns[i]);weight(nav,p,WR);if(i+1<ns.length)gap(nav,5);
+        }
         add(root,nav);refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
     }
     private void scenePage(){
@@ -146,7 +162,7 @@ public final class MainActivity extends Activity {
         }
         gap(body,14);
         LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
-        adapt=new Switch(this);adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
+        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
         Part mixer=new Part(color(R.color.sw_surface),17,()->{scrollPositions[0]=scroll.getScrollY();sceneMixerExpanded=!sceneMixerExpanded;build();});pad(mixer,13,9);mixer.addView(new Glyph(this,"mix",color(R.color.sw_secondary)),lp(23,23));gap(mixer,10);weight(mixer,tx(sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер",15,color(R.color.sw_on_surface),true),WR);mixer.addView(new Glyph(this,"arrow",color(R.color.sw_muted)),lp(18,18));asButton(mixer,sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер и настроить уровни");add(body,mixer);
         if(sceneMixerExpanded){gap(body,6);addMixerSliders();gap(body,6);add(body,wordButton("Мои сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));}
         gap(body,10);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
@@ -176,7 +192,7 @@ public final class MainActivity extends Activity {
         LinearLayout sheet=box(color(R.color.sw_surface),23);int count=0;for(int i=0;i<LAYERS.length;i++){
             int resource=getResources().getIdentifier(PlaybackService.KEYS[i],"raw",getPackageName());if(resource==0)continue;count++;
             LinearLayout label=row();TextView name=tx(LAYERS[i],16,color(R.color.sw_on_surface),true);weight(label,name,WR);percents[i]=tx("0%",14,color(R.color.sw_secondary),true);label.addView(percents[i]);add(sheet,label);
-            SeekBar s=new SeekBar(this);s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);s.setMinimumHeight(d(48));s.setProgressTintList(ColorStateList.valueOf(i%2==0?color(R.color.sw_primary):color(R.color.sw_secondary)));s.setThumbTintList(ColorStateList.valueOf(i%2==0?color(R.color.sw_primary):color(R.color.sw_secondary)));s.setProgressBackgroundTintList(ColorStateList.valueOf(color(R.color.sw_track)));sliders[i]=s;
+            SeekBar s=new MaterialSlider(this,color(i%2==0?R.color.sw_primary:R.color.sw_secondary));s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);sliders[i]=s;
             final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&service!=null){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
                 public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){refresh();}});
             add(sheet,s);if(i<LAYERS.length-1)gap(sheet,2);
@@ -241,9 +257,9 @@ public final class MainActivity extends Activity {
     }
     private void chooseAlarmScene(int h,int m){
         LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
-        gap(f,8);TextView target=tx("",15,color(R.color.sw_on_surface),true);add(f,target);SeekBar gain=new SeekBar(this);gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));gain.setMinimumHeight(d(48));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
+        gap(f,8);TextView target=tx("",15,color(R.color.sw_on_surface),true);add(f,target);SeekBar gain=new MaterialSlider(this,color(R.color.sw_primary));gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
         gap(f,8);TextView musicLabel=tx("",15,color(R.color.sw_on_surface),true);add(f,musicLabel);
-        SeekBar music=new SeekBar(this);music.setContentDescription("Громкость музыки пробуждения");music.setMinimumHeight(d(48));music.setMax(100);
+        SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость музыки пробуждения");music.setMinimumHeight(d(48));music.setMax(100);
         music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Музыка пробуждения: "+music.getProgress()+"%");
         music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Музыка пробуждения: выкл.":"Музыка пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
         final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
