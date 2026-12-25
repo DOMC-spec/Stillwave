@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 base="app/src/main/java/io/domc/stillwave"
-set -- "$base/ActivityScore.java" "$base/AudioVisualSignal.java" "$base/EndlessScore.java" "$base/MusicStream.java" "$base/SleepArrangement.java" "$base/DeepSleepScore.java" "$base/SceneScore.java" tests/io/domc/stillwave/EndlessScoreTest.java tests/io/domc/stillwave/MusicStreamTest.java tests/io/domc/stillwave/DeepSleepTest.java tests/io/domc/stillwave/SceneScoreTest.java
+set -- "$base/ActivityPart.java" "$base/ActivityScore.java" "$base/AudioVisualSignal.java" "$base/EndlessScore.java" "$base/MusicStream.java" "$base/SleepArrangement.java" "$base/DeepSleepScore.java" "$base/SceneScore.java" tests/io/domc/stillwave/EndlessScoreTest.java tests/io/domc/stillwave/MusicStreamTest.java tests/io/domc/stillwave/DeepSleepTest.java tests/io/domc/stillwave/SceneScoreTest.java
 if command -v javac >/dev/null; then javac -encoding UTF-8 -d "$out" "$@"
 else java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$out" "$@"; fi
 java -Xmx40m -ea -cp "$out" io.domc.stillwave.EndlessScoreTest

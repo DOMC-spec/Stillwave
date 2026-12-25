@@ -21,7 +21,22 @@ final class SceneScore {
     private final EndlessScore classic;private final DeepSleepScore deep;private final ActivityScore activityScore;
     private final short[] a=new short[FRAMES*2],b,band;
     private Route active;
-    private int position,bandMix;
+    private boolean activeLofi;
+    private int position,bandEnd,bandAge,bandDuration;
+    private float bandMix,bandFrom;
+    // Manual wet/dry changes stay responsive. Changing a scene is a five-second gesture
+    // of its own, from the actual current blend (also when the last gesture was reversed).
+    private void bandTarget(int goal,boolean sceneChange){
+        if(!sceneChange&&goal==bandEnd)return;
+        bandFrom=bandMix;bandEnd=goal;bandAge=0;
+        bandDuration=bandFrom==goal?0:sceneChange?FADE:Math.max(1,Math.round(Math.abs(goal-bandFrom)));
+    }
+    private void advanceBand(){
+        if(bandAge<bandDuration){
+            float e=ActivityPart.curve(++bandAge/(float)bandDuration);
+            bandMix=bandAge==bandDuration?bandEnd:bandFrom+(bandEnd-bandFrom)*e;
+        }
+    }
     SceneScore(long seed,boolean wake){
         classic=new EndlessScore(seed,wake);deep=wake?null:new DeepSleepScore(seed);
         activityScore=wake?null:new ActivityScore(seed);b=wake?null:new short[FRAMES*2];band=wake?null:new short[FRAMES*2];
@@ -45,13 +60,15 @@ final class SceneScore {
         if(frames<0||frames>pcm.length/2)throw new IllegalArgumentException("Invalid stereo frame count");
         for(int out=0;out<frames;){
             Request controls=requested;Route target=controls.route;int end=target==Route.DEEP?FADE:0;
-            int bandEnd=activityScore==null?0:controls.mix;
+            int goal=activityScore==null?0:controls.mix;
             if(active!=target){
-                if(active==null){position=end;bandMix=bandEnd;} // Cold route: no unrelated intro.
+                if(active==null){position=end;bandMix=bandEnd=goal;} // Cold route: no unrelated intro.
+                else bandTarget(goal,true);
                 classic.scene(target.legacyScene);active=target;
-            }
+            }else bandTarget(goal,activeLofi!=controls.lofi);
+            activeLofi=controls.lofi;
             int n=Math.min(frames-out,FRAMES);
-            if(bandMix!=bandEnd)n=Math.min(n,Math.abs(bandEnd-bandMix));
+            if(bandAge<bandDuration)n=Math.min(n,bandDuration-bandAge);
             if(position==end){
                 // Stop calculating the inaudible Sleep profile; retain its independent cursor.
                 if(end==0)classic.render(a,n);else deep.render(a,n);
@@ -64,17 +81,16 @@ final class SceneScore {
                     a[j+1]=(short)Math.round(a[j+1]+(b[j+1]-a[j+1])*w);position+=direction;
                 }
             }
-            if(bandMix==0&&bandEnd==0)System.arraycopy(a,0,pcm,2*out,2*n);
+            if(bandAge>=bandDuration&&bandEnd==0)System.arraycopy(a,0,pcm,2*out,2*n);
             else{
                 // Advance classic even beneath a full rhythm: a return to zero rejoins today's
                 // ambient phrase, not its first note. Stop active DSP at exactly zero.
-                if(bandEnd!=0)activityScore.style(controls.lofi,controls.bpm,controls.rhythm);
+                if(bandEnd!=0)activityScore.style(target==Route.WALK,controls.lofi,controls.bpm,controls.rhythm);
                 activityScore.render(band,n);
-                int dir=Integer.compare(bandEnd,bandMix);
                 for(int i=0;i<n;i++){
                     float w=bandMix/(float)STYLE_FADE;int j=i*2,k=(out+i)*2;
                     pcm[k]=(short)Math.round(a[j]+(band[j]-a[j])*w);
-                    pcm[k+1]=(short)Math.round(a[j+1]+(band[j+1]-a[j+1])*w);bandMix+=dir;
+                    pcm[k+1]=(short)Math.round(a[j+1]+(band[j+1]-a[j+1])*w);advanceBand();
                 }
             }
             out+=n;
