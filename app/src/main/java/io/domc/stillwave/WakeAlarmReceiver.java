@@ -18,7 +18,7 @@ public final class WakeAlarmReceiver extends BroadcastReceiver {
         } catch (IllegalStateException | SecurityException unavailable) {
             // System/permission did not allow foreground playback. Fail silent, do not replay later.
         } finally {
-            if(!dispatched)WakeStartLease.release(lease);
+            if(!dispatched){AlarmScheduler.dispatchFailed(wake);WakeStartLease.release(lease);}
         }
     }
 }

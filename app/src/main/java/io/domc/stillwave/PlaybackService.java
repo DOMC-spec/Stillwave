@@ -52,7 +52,10 @@ public final class PlaybackService extends Service {
     private boolean sentLofi;
     private boolean deepSleep=true;
     private boolean playing,loading,engaged,foreground,waking;
-    private float wakeTarget=.55f;
+    private float wakeTarget=.55f,wakeFloor;
+    private String wakeToken,nightToken;
+    private long nightWallEnd;
+    private boolean dawning;
     private final PlayGate gate=new PlayGate();
     private long resumedAt, mixRevision;
     private int lastPart=-1;
@@ -71,7 +74,7 @@ public final class PlaybackService extends Service {
         public final long scenarioRemainingMs;
         public final boolean smartAuto,autoLight,autoMovement,autoLightAvailable;
         public final int bedtimeMinute,wakeMinute;
-        public final boolean playing,loading,adaptive,pomodoro,waking,sharedAudio,deepSleep;
+        public final boolean playing,loading,adaptive,pomodoro,waking,dawning,sharedAudio,deepSleep;
         public final float masterVolume,rhythm,walkBpm,effectiveBpm;
         public final boolean lofi,walkSync,stepAvailable,walking;
         public final float[] levels,baseLevels;
@@ -85,7 +88,7 @@ public final class PlaybackService extends Service {
             adaptive=s.profile.adaptive;pomodoro=s.timer.isPomodoro();levels=s.profile.levels(hour());baseLevels=s.profile.baseLevels();
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
-            waking=s.waking;mixRevision=s.mixRevision;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
+            waking=s.waking;dawning=s.dawning;mixRevision=s.mixRevision;wakeRemainingMs=Math.max(0,s.wakeTimer.sleepLeft(n)-(dawning?SessionTimer.DAWN_TAIL:0));
             rhythm=s.rhythm();lofi=s.lofi();walkBpm=s.walkBpm;effectiveBpm=s.effectiveBpm;
             walkSync=s.walkSync;stepAvailable=s.steps.available();walking=stepAvailable&&s.steps.walking(n);
             deepSleep=s.deepSleep;sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
@@ -175,7 +178,10 @@ public final class PlaybackService extends Service {
         publish();
     }
     public void setMasterVolume(float value){
-        if(output.setMasterVolume(value,now(),playing))wakeTick();
+        if(output.setMasterVolume(value,now(),playing)){
+            if(value==0&&waking)stopPlayback();
+            else wakeTick();
+        }
     }
     /** Timbre preference, independent of fader levels, named mixes and transport. */
     public void setDeepSleep(boolean enabled){
@@ -376,6 +382,7 @@ public final class PlaybackService extends Service {
     }
     public void setScenario(ScenarioPlan plan,int minutes){
         if(waking||plan==null||minutes<1||minutes>120)return;
+        nightToken=null;
         long n=now();timer.clear(n);lastPhase="off";scenario.start(plan,minutes,n,playing);
         profile.arrangement(plan.scene,plan.mix());mixRevision++;refreshGuidance();
     }
@@ -392,16 +399,27 @@ public final class PlaybackService extends Service {
     }
     public void setSleepTimer(int minutes){
         if(waking)return;
+        nightToken=null;
         long n=now();replaceScenarioWithTimer(n);timer.sleep(minutes,n);lastPhase="off";refreshGuidance();
+    }
+    /** Called only by the explicit post-arm "Включить Сон" button. Arming alone is silent. */
+    public boolean startNightUntilDawn(long at){
+        String id=AlarmScheduler.nightId(this,at);
+        if(id==null||waking||output.masterVolume()==0f)return false;
+        selectScene("sleep");nightToken=id;nightWallEnd=at-SessionTimer.DAWN_LEAD;
+        timer.untilDawn(nightWallEnd-System.currentTimeMillis(),now());lastPhase="off";
+        play();wakeTick();return true;
     }
     public void setPomodoro(int workMinutes,int breakMinutes){
         if(waking)return;
+        nightToken=null;
         long n=now();replaceScenarioWithTimer(n);timer.pomodoro(workMinutes,breakMinutes,n);lastPhase=timer.phase(n);
         if(timer.isPomodoro()){if(!"focus".equals(profile.scene))mixRevision++;profile.select("focus",false);}
         refreshGuidance();
     }
     public void clearTimers(){
         if(waking)return;
+        nightToken=null;
         long n=now();replaceScenarioWithTimer(n);timer.clear(n);lastPhase="off";refreshGuidance();
     }
     /** User or active media-session play; the service is promoted *before* requesting Android 15 audio focus. */
@@ -416,26 +434,47 @@ public final class PlaybackService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         String action=intent==null?null:intent.getAction();
         if(PLAY.equals(action)||RESUME.equals(action)||ACTION_WAKE.equals(action)){
-            if(ACTION_WAKE.equals(action)){
-                String incoming=intent.getStringExtra(WakeStartLease.EXTRA);
-                if(startupLease!=null&&!startupLease.equals(incoming))releaseStartupLease();
-                startupLease=incoming;
-            }
             // Every get/startForegroundService delivery gets an immediate foreground response, even if stale.
             boolean accepted=PLAY.equals(action)&&gate.deliver(intent.getLongExtra("request",-1));
             try{
                 promote();
-                if(ACTION_WAKE.equals(action))beginWake(intent);
+                if(ACTION_WAKE.equals(action)){
+                    String incoming=intent.getStringExtra(WakeStartLease.EXTRA);
+                    if(!AlarmScheduler.take(this,intent)){
+                        WakeStartLease.release(incoming);settleStalePlay(startId);
+                    }else{
+                        if(startupLease!=null&&!startupLease.equals(incoming))releaseStartupLease();
+                        startupLease=incoming;beginWake(intent,startId);
+                    }
+                }
                 else if(accepted)beginPlaying();
                 else if(RESUME.equals(action)&&engaged)beginPlaying();
                 else settleStalePlay(startId);
-            }catch(RuntimeException e){fail("Android не разрешил начать воспроизведение.");}
+            }catch(RuntimeException e){
+                if(ACTION_WAKE.equals(action)){AlarmScheduler.dispatchFailed(intent);WakeStartLease.release(intent.getStringExtra(WakeStartLease.EXTRA));}
+                fail("Android не разрешил начать воспроизведение.");
+            }
         }else if(PAUSE.equals(action))pause();
         else if(STOP.equals(action))stopPlayback();
         else if(!engaged)stopSelfResult(startId);
         return START_NOT_STICKY;
     }
-    private void beginWake(Intent i){
+    private void beginWake(Intent i,int startId){
+        String id=i.getStringExtra(AlarmScheduler.ID);
+        boolean pre="dawn".equals(i.getStringExtra(AlarmScheduler.STAGE));
+        if(output.masterVolume()==0f){
+            // Muting after arming cannot leave a hidden playing session which sounds on unmute.
+            releaseStartupLease();if(waking)finishPlayback();else settleStalePlay(startId);
+            return;
+        }
+        if(!pre&&dawning&&id.equals(wakeToken)&&(playing||loading)){
+            // The chosen-time Android broadcast is the authority for this transition. Do
+            // not reopen an audible stream, duplicate audio focus, or start a second score.
+            long n=now();wakeFloor=playing?SessionTimer.dawnGain(wakeTimer.sleepLeft(n),wakeTarget):0;
+            dawning=false;wakeTimer.stop();wakeTimer.sleep(10,n);
+            if(playing){wakeTimer.resume(n);releaseStartupLease();wakeTick();}
+            publish();return;
+        }
         String name=i.getStringExtra(EXTRA_WAKE_SCENE);
         if(name==null)name="nature";
         float goal=i.getFloatExtra(EXTRA_WAKE_GAIN,.55f);
@@ -452,7 +491,9 @@ public final class PlaybackService extends Service {
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
         if(playing){listening.silence(now());engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
         mixRevision++;profile.useWake(name,custom,music);
-        timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
+        nightToken=null;timer.stop();wakeTimer.stop();wakeToken=id;dawning=pre;wakeFloor=0;
+        if(pre)wakeTimer.dawn(i.getLongExtra(AlarmScheduler.AT,0)-System.currentTimeMillis(),now());
+        else wakeTimer.sleep(10,now());
         waking=true;wakeTarget=goal;lastPhase="off";activity();
         beginPlaying();
     }
@@ -472,6 +513,9 @@ public final class PlaybackService extends Service {
     }
     private void readyToPlay(){
         if(!loading)return;
+        if(nightExpired()||(waking&&(!AlarmScheduler.current(wakeToken)||output.masterVolume()==0f||wakeTimer.expired(now())))){
+            finishPlayback();return;
+        }
         main.removeCallbacks(loadTimeout);loading=false;
         try{
             long n=now();reconcilePhase(n);
@@ -485,6 +529,8 @@ public final class PlaybackService extends Service {
         }catch(RuntimeException e){fail("Не удалось начать воспроизведение.");}
     }
     public void pause(){
+        AlarmScheduler.dismissDelivery(this,wakeToken);
+        if(waking||nightToken!=null){finishPlayback();return;} // stop this night session; no replay after pause
         gate.invalidate();
         if(!playing&&!loading)return;
         if(loading){loading=false;engine.release();main.removeCallbacks(loadTimeout);}
@@ -493,6 +539,11 @@ public final class PlaybackService extends Service {
         stopForeground(STOP_FOREGROUND_DETACH);foreground=false;
     }
     public void stopPlayback(){
+        AlarmScheduler.dismissDelivery(this,wakeToken);finishPlayback();
+    }
+    // Internal expiry or audio preparation failure is not a user dismissal of the independent final alarm.
+    private void finishPlayback(){
+        wakeToken=nightToken=null;dawning=false;wakeFloor=0;
         gate.invalidate();main.removeCallbacks(tick);
         main.removeCallbacks(loadTimeout);loading=false;playing=false;engaged=false;waking=false;lastPhase="off";error="";
         engine.release();timer.stop();wakeTimer.stop();
@@ -516,7 +567,7 @@ public final class PlaybackService extends Service {
     }
     private void releaseStartupLease(){WakeStartLease.release(startupLease);startupLease=null;}
     private void fail(String message){
-        stopPlayback();error=message;
+        finishPlayback();error=message;
     }
     private void wakeTick(){if(playing){main.removeCallbacks(tick);main.post(tick);}}
     private boolean reconcilePhase(long n){
@@ -525,10 +576,13 @@ public final class PlaybackService extends Service {
         if(next==null)return false;
         if(!next.equals(profile.scene))mixRevision++;profile.select(next,false);return true;
     }
+    private boolean nightExpired(){
+        return nightToken!=null&&(System.currentTimeMillis()>=nightWallEnd||!AlarmScheduler.nightCurrent(this,nightToken)||timer.expired(now()));
+    }
     private void tick(){
         main.removeCallbacks(tick);if(!playing)return;
         long n=now();
-        if(scenario.expired(n)||timer.expired(n)||(waking&&wakeTimer.expired(n))){stopPlayback();return;}
+        if(scenario.expired(n)||nightExpired()||timer.expired(n)||(waking&&(!AlarmScheduler.current(wakeToken)||wakeTimer.expired(n)))){finishPlayback();return;}
         int h=hour();int part=MixProfile.daypart(h);
         boolean phaseChange=reconcilePhase(n);
         boolean autoChange=evaluateAuto(n);
@@ -538,7 +592,8 @@ public final class PlaybackService extends Service {
         lastPart=part;activity();advanceProgramLane(h,n);
         float attack=Math.min(1f,(n-resumedAt)/200f);
         long wakeLeft=wakeTimer.sleepLeft(n);
-        float wakeGain=waking?SessionTimer.wakeGain(wakeLeft,wakeTarget):1;
+        float wakeGain=dawning?SessionTimer.dawnGain(wakeLeft,wakeTarget):
+            waking?SessionTimer.continuedWakeGain(wakeLeft,wakeTarget,wakeFloor):1;
         try{engine.render(n,output.gainAt(n)*attack*timer.sleepGain(n)*wakeGain*scenario.gain(n));}
         catch(IllegalStateException e){fail("Воспроизведение прервано. Нажмите Play для повтора.");return;}
         // Never start from a button tap, buffering or a successful-but-muted render.
@@ -566,6 +621,7 @@ public final class PlaybackService extends Service {
             :PendingIntent.getService(this,request,i,flags);
     }
     private String title(){
+        if(dawning)return "Рассвет до будильника";
         if(waking)return "Мягкое пробуждение";
         if(scenario.plan()!=null)return scenario.plan().label;
         switch(profile.scene){case "focus":return "Фокус";case "relax":return "Отдых";

@@ -15,7 +15,7 @@ public final class TransportProbe {
   static Intent wake(PlaybackService s,float[] old,Float music){
     Intent i=new Intent(s,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE)
       .putExtra(PlaybackService.EXTRA_WAKE_SCENE,"sleep").putExtra(PlaybackService.EXTRA_WAKE_GAIN,.55f);
-    i.d.put(PlaybackService.EXTRA_WAKE_LEVELS,old);if(music!=null)i.putExtra(PlaybackService.EXTRA_WAKE_MUSIC,music);return i;
+    i.d.put(PlaybackService.EXTRA_WAKE_LEVELS,old);if(music!=null)i.putExtra(PlaybackService.EXTRA_WAKE_MUSIC,music);return WakeFixtures.finalWith(s,i);
   }
   static boolean near(float x,float y){return Math.abs(x-y)<1e-5;}
   static void run()throws Exception{

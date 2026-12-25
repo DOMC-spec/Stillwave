@@ -6,6 +6,9 @@ import java.util.List;
 
 /** Resolve a local clock selection into exactly one strictly future instant. */
 final class AlarmTime {
+    static final long LEAD=5*60_000L;
+    // Give a late prelude enough time to prepare. Never start one near/after the final signal.
+    static boolean dawnEligible(long at,long now){return now>=at-LEAD && now<at-15_000L;}
     private AlarmTime() {}
     /** One immutable instant and timezone presented to the user. */
     static final class Preview {
@@ -47,6 +50,6 @@ final class AlarmTime {
     static boolean eligible(String saved, String received, long at, long now) {
         // Never start from an old/missing alarm, replay or a large forward clock jump.
         return saved != null && !saved.isEmpty() && saved.equals(received)
-                && at > 0 && now >= at && now - at <= 5 * 60_000L;
+                && at > 0 && now >= at && now - at <= LEAD;
     }
 }
