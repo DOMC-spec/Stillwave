@@ -4,12 +4,14 @@ import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.IOException;
 
 /**
- * Thin transport adapter for bundled recordings. Owns no generators, downloads or synthesizers.
- * All methods are called on the service main looper. One native loop per real asset, one mixer state.
+ * Service-looper transport for local recordings and two optional worker-rendered original scores.
+ * Music sources share the same envelope/focus/timer policy as the recorded faders.
  */
 final class MixerEngine {
     interface Failure { void failed(String key); }
@@ -17,73 +19,149 @@ final class MixerEngine {
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
     private final Context context;
     private final MediaPlayer[] players=new MediaPlayer[MixProfile.KEYS.length];
+    private final MusicStream[] scores=new MusicStream[players.length];
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private String scene="sleep";
     private final boolean[] started=new boolean[players.length];
     final boolean[] available=new boolean[players.length];
     private final int[] ids=new int[players.length];
     private final GainRamp ramp=new GainRamp(players.length);
     private final Failure failure;
-    private int generation,pending;
-    private boolean prepared;
-    MixerEngine(Context context,Failure failure){
-        this.context=context;this.failure=failure;
+    private final Runnable changed;
+    private final boolean[] wanted=new boolean[players.length],decoded=new boolean[players.length];
+    private final int[] position=new int[players.length];
+    private final long[] onset=new long[players.length];
+    private final Runnable[] timeouts=new Runnable[players.length];
+    private Runnable opening;
+    private int generation;
+    private boolean active;
+    MixerEngine(Context context,Failure failure,Runnable changed){
+        this.context=context;this.failure=failure;this.changed=changed;
         for(int i=0;i<ids.length;i++){
-            ids[i]=context.getResources().getIdentifier(MixProfile.KEYS[i],"raw",context.getPackageName());
+            String resource=MixProfile.recordingKey(MixProfile.KEYS[i]);
+            if(resource==null){available[i]=true;continue;}
+            ids[i]=context.getResources().getIdentifier(resource,"raw",context.getPackageName());
             available[i]=ids[i]!=0;
         }
     }
+    private static boolean live(int i){return i==MixProfile.SLEEP_MUSIC||i==MixProfile.WAKE_MUSIC;}
+    void scene(String id){
+        scene=id;
+        for(MusicStream score:scores)if(score!=null)score.scene(id);
+    }
     boolean hasAssets(){for(boolean b:available) if(b)return true;return false;}
     boolean audible(float[] levels){for(int i=0;i<levels.length;i++)if(available[i] && levels[i]>0)return true;return false;}
-    void open(Runnable ready) throws IOException {
-        if(prepared){ready.run();return;}
-        final int request=++generation;
-        pending=0;for(int id:ids)if(id!=0)pending++;
-        if(pending==0)throw new IOException("No recordings");
-        for(int i=0;i<players.length;i++){
-            if(ids[i]==0)continue;
-            MediaPlayer p=new MediaPlayer(); final int idx=i;
-            players[i]=p;
-            try(AssetFileDescriptor fd=context.getResources().openRawResourceFd(ids[i])){
-                if(fd==null)throw new IOException(MixProfile.KEYS[i]+": compressed resource cannot be opened");
-                p.setAudioAttributes(ATTRIBUTES);
-                p.setOnErrorListener((mp,what,extra)->{
-                    if(generation==request && players[idx]==mp)failure.failed(MixProfile.KEYS[idx]);return true;
-                });
-                p.setOnPreparedListener(mp->{
-                    if(generation!=request || players[idx]!=mp)return;
-                    try{mp.setLooping(true);mp.setVolume(0,0);}
-                    catch(IllegalStateException unavailable){failure.failed(MixProfile.KEYS[idx]);return;}
-                    if(--pending==0){prepared=true;ready.run();}
-                });
-                p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
-                p.prepareAsync();
-            }catch(RuntimeException|IOException e){release();throw new IOException(MixProfile.KEYS[i],e);}
-        }
+    void open(float[] targets,Runnable ready) throws IOException {
+        opening=ready;active=false;
+        for(int i=0;i<targets.length;i++)wanted[i]=targets[i]>0;
+        refreshOpening();
     }
-    void mix(float[] v,long now,long duration){ramp.to(v,now,duration);}
-    void layer(int i,float v,long now,long duration){ramp.toLayer(i,v,now,duration);}
-    boolean moving(long now){return ramp.moving(now);}
+    private void refreshOpening() throws IOException {
+        // Prepare only selected recordings. A new fader edit during an initial load
+        // can cancel an obsolete preparation instead of waiting for an inaudible decoder.
+        for(int i=0;i<players.length;i++)if(ids[i]!=0){
+            if(wanted[i])prepare(i);else discardRecording(i,true);
+        }
+        finishOpening();
+    }
+    private void finishOpening(){
+        if(opening==null)return;
+        for(int i=0;i<players.length;i++)if(ids[i]!=0&&wanted[i]&&!decoded[i])return;
+        Runnable notify=opening;opening=null;notify.run();
+    }
+    private void cancelTimeout(int i){
+        if(timeouts[i]!=null){main.removeCallbacks(timeouts[i]);timeouts[i]=null;}
+    }
+    private void prepare(int i) throws IOException {
+        if(players[i]!=null)return;
+        final MediaPlayer p=new MediaPlayer();players[i]=p;
+        try(AssetFileDescriptor fd=context.getResources().openRawResourceFd(ids[i])){
+            if(fd==null)throw new IOException(MixProfile.KEYS[i]+": compressed resource cannot be opened");
+            p.setAudioAttributes(ATTRIBUTES);
+            p.setOnErrorListener((mp,what,extra)->{
+                if(players[i]==mp)failure.failed(MixProfile.KEYS[i]);return true;
+            });
+            p.setOnPreparedListener(mp->{
+                if(players[i]!=mp)return;
+                cancelTimeout(i);
+                try{
+                    mp.setLooping(true);mp.setVolume(0,0);
+                    if(position[i]>0)mp.seekTo(position[i],MediaPlayer.SEEK_CLOSEST);
+                    decoded[i]=true;
+                }catch(RuntimeException problem){failure.failed(MixProfile.KEYS[i]);return;}
+                if(opening!=null)finishOpening();else if(active)changed.run();
+            });
+            timeouts[i]=()->{if(players[i]==p&&!decoded[i])failure.failed(MixProfile.KEYS[i]);};
+            main.postDelayed(timeouts[i],15000);
+            p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
+            p.prepareAsync();
+        }catch(RuntimeException|IOException e){discardRecording(i,false);throw new IOException(MixProfile.KEYS[i],e);}
+    }
+    private void discardRecording(int i,boolean remember){
+        MediaPlayer p=players[i];if(p==null)return;
+        players[i]=null;cancelTimeout(i);
+        try{
+            if(remember&&decoded[i]&&started[i])position[i]=p.getCurrentPosition();
+        }catch(IllegalStateException ignored){/* disappearing routes may no longer expose a cursor */}
+        try{p.setOnErrorListener(null);p.setOnPreparedListener(null);p.release();}
+        finally{decoded[i]=false;started[i]=false;}
+    }
+    private void updatePreparation(){
+        if(opening!=null)try{refreshOpening();}catch(IOException|RuntimeException e){failure.failed("audio");}
+    }
+    void mix(float[] v,long now,long duration){
+        ramp.to(v,now,duration);
+        if(opening!=null){for(int i=0;i<v.length;i++)wanted[i]=v[i]>0;updatePreparation();}
+    }
+    void layer(int i,float v,long now,long duration){
+        ramp.toLayer(i,v,now,duration);
+        if(opening!=null){wanted[i]=v>0;updatePreparation();}
+    }
+    private static final long RECORDING_ATTACK_MS=120;
+    boolean moving(long now){
+        if(ramp.moving(now))return true;
+        for(int i=0;i<players.length;i++)if(players[i]!=null&&started[i]&&now-onset[i]<RECORDING_ATTACK_MS)return true;
+        return false;
+    }
     void render(long now,float master){
+        active=true;
         float[] raw=ramp.at(now);
-        // A fixed gain calibrated to bundled source peaks keeps different faders truly independent.
+        // A fixed gain calibrated to source peaks keeps different faders truly independent.
         float gain=MixProfile.TRACK_GAIN*Math.min(1,Math.max(0,master));
         for(int i=0;i<players.length;i++){
-            MediaPlayer p=players[i];if(p==null)continue;
             float v=raw[i]*gain;
-            p.setVolume(v,v);
-            if(raw[i]>0 && !started[i]){p.start();started[i]=true;}
-            else if(raw[i]<=0 && started[i]){p.pause();started[i]=false;}
+            if(live(i)){renderScore(i,v);continue;}
+            if(ids[i]==0)continue;
+            if(raw[i]<=0){discardRecording(i,true);continue;}
+            try{prepare(i);}catch(IOException|RuntimeException e){throw new IllegalStateException(e);}
+            if(!decoded[i])continue;
+            MediaPlayer p=players[i];
+            if(!started[i]){p.setVolume(0,0);p.start();started[i]=true;onset[i]=now;}
+            float actual=v*Math.min(1f,(float)(now-onset[i])/RECORDING_ATTACK_MS);
+            p.setVolume(actual,actual);
         }
+    }
+    private void renderScore(int i,float v){
+        if(scores[i]==null&&v>0){
+            final int request=generation;
+            scores[i]=new MusicStream(System.nanoTime(),i==MixProfile.WAKE_MUSIC,AndroidScoreOutput::new,()->main.post(()->{
+                if(request!=generation)return; // late error from a stopped session
+                scores[i]=null;
+                if(started[i])failure.failed(MixProfile.KEYS[i]);
+            }));
+            scores[i].scene(scene);
+        }
+        started[i]=v>0;
+        if(scores[i]!=null)scores[i].gain(v);
     }
     void pause(){
-        for(int i=0;i<players.length;i++)if(players[i]!=null && started[i]){
-            try{players[i].setVolume(0,0);players[i].pause();}catch(IllegalStateException ignored){}
-            started[i]=false;
-        }
+        active=false;
+        for(int i=0;i<scores.length;i++)if(scores[i]!=null){started[i]=false;scores[i].gain(0);}
+        for(int i=0;i<players.length;i++)discardRecording(i,true);
     }
     void release(){
-        generation++;pending=0;prepared=false;
-        for(int i=0;i<players.length;i++)if(players[i]!=null){
-            try{players[i].setOnErrorListener(null);players[i].setOnPreparedListener(null);players[i].release();}finally{players[i]=null;started[i]=false;}
-        }
+        generation++;opening=null;active=false;
+        for(int i=0;i<scores.length;i++)if(scores[i]!=null){scores[i].close();scores[i]=null;started[i]=false;}
+        for(int i=0;i<players.length;i++){discardRecording(i,false);position[i]=0;wanted[i]=false;}
     }
 }
