@@ -23,7 +23,7 @@ PY
 "$BT/aapt2" compile --dir "$SRC/res" -o "$W/resources.zip"
 assets=(); [[ ! -d "$SRC/assets" ]] || assets=(-A "$SRC/assets")
 "$BT/aapt2" link -I "$PLAT" --manifest "$W/AndroidManifest.xml" --java "$W/gen" \
-  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 6 --version-name '1.5.0' \
+  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 7 --version-name '1.6.0' \
   --debug-mode -0 ogg -0 wav -0 mp3 -0 m4a -0 flac "${assets[@]}" -o "$W/resources.apk" "$W/resources.zip"
 # Preserve paths containing spaces; use class files via a jar to keep d8 arguments short.
 mapfile -d '' -t javafiles < <(find "$SRC/java" "$W/gen" -type f -name '*.java' -print0)

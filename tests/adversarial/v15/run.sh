@@ -8,8 +8,10 @@ w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
 python3 "$here/framework.py" "$root" "$w"
 mapfile -d '' -t stubs < <(find "$w/servicestubs" -name '*.java' -print0)
 probes=(UpgradeProbe)
-if grep -q 'versionName.*1\.5\.' "$root/app/build.gradle"; then
-    # Do not silently downgrade an incomplete 1.5 candidate to the upgrade-only suite.
+# 1.4 (versionCode 5) predates the 1.5 contract. Later versions must exercise it.
+code=$(awk '$1=="versionCode" {print $2}' "$root/app/build.gradle")
+[[ "$code" =~ ^[1-9][0-9]*$ ]] || { echo "Missing or ambiguous versionCode: $code" >&2; exit 1; }
+if ((code >= 6)); then
     probes+=(InteractionsProbe)
 fi
 probeFiles=(); for probe in "${probes[@]}"; do probeFiles+=("$here/$probe.java"); done
