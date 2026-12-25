@@ -19,6 +19,8 @@ public final class PlaybackService extends Service {
         PAUSE="io.domc.stillwave.PAUSE",STOP="io.domc.stillwave.STOP",CHANNEL="stillwave_playback";
     private static final int NOTICE=8;
     private static final long SCENE_MS=4000,SLIDER_MS=160;
+    private static final String FOCUS_ERROR="Звук сейчас занят другим приложением.";
+    private static final String AUDIO_SETTINGS="playback_audio_v1",SHARED_AUDIO="shared_audio",MASTER_VOLUME="master_volume";
     private final MixProfile profile=new MixProfile();
     private final SessionTimer timer=new SessionTimer(),wakeTimer=new SessionTimer();
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -28,9 +30,10 @@ public final class PlaybackService extends Service {
     private MediaSession media;
     private AudioManager audio;
     private AudioFocusRequest focus;
+    private PlaybackOutput output;
     private NotificationManager notices;
     private PowerManager.WakeLock cpu;
-    private boolean playing,loading,engaged,foreground,focusHeld,waking;
+    private boolean playing,loading,engaged,foreground,waking;
     private float wakeTarget=.55f;
     private final PlayGate gate=new PlayGate();
     private long resumedAt, mixRevision;
@@ -46,7 +49,8 @@ public final class PlaybackService extends Service {
     public final class LocalBinder extends Binder { public PlaybackService getService(){return PlaybackService.this;} }
     public static final class State {
         public final String scene,phase,error;
-        public final boolean playing,loading,adaptive,pomodoro,waking;
+        public final boolean playing,loading,adaptive,pomodoro,waking,sharedAudio;
+        public final float masterVolume;
         public final float[] levels,baseLevels;
         public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision;
         public final int workMinutes,breakMinutes;
@@ -56,6 +60,7 @@ public final class PlaybackService extends Service {
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
             waking=s.waking;mixRevision=s.mixRevision;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
+            sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
         }
     }
     public State snapshot(){return new State(this,now());}
@@ -68,11 +73,20 @@ public final class PlaybackService extends Service {
         audio=getSystemService(AudioManager.class);notices=getSystemService(NotificationManager.class);
         cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
         cpu.setReferenceCounted(false);
-        focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener(change->{
-                if(change<0 && (playing||loading))pause(); // Never resume on GAIN without a user action.
-            },main).build();
+        SharedPreferences prefs=getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE);
+        output=new PlaybackOutput(new PlaybackOutput.Settings(){
+            @Override public boolean sharedAudio(){
+                try{return prefs.getBoolean(SHARED_AUDIO,false);}catch(ClassCastException e){return false;}
+            }
+            @Override public float masterVolume(){
+                try{return prefs.getFloat(MASTER_VOLUME,1);}catch(ClassCastException e){return 1;}
+            }
+            @Override public void saveSharedAudio(boolean value){prefs.edit().putBoolean(SHARED_AUDIO,value).apply();}
+            @Override public void saveMasterVolume(float value){prefs.edit().putFloat(MASTER_VOLUME,value).apply();}
+        },new PlaybackOutput.FocusBackend(){
+            @Override public boolean acquire(long token){return requestFocus(token);}
+            @Override public void abandon(long token){abandonFocus();}
+        });
         NotificationChannel channel=new NotificationChannel(CHANNEL,"Воспроизведение",NotificationManager.IMPORTANCE_LOW);
         channel.setSound(null,null);channel.enableVibration(false);notices.createNotificationChannel(channel);
         media=new MediaSession(this,"Stillwave");
@@ -89,6 +103,32 @@ public final class PlaybackService extends Service {
         IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,filter,Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(unplug,filter);
+    }
+    private boolean requestFocus(long token){
+        AudioFocusRequest request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener(change->{
+                if(change<0&&output.handlesFocusLoss(token)&&(playing||loading))pause();
+                // Shared mode skips audio focus; stale callbacks and GAIN never restart transport.
+            },main).build();
+        if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;
+        focus=request;return true;
+    }
+    private void abandonFocus(){
+        AudioFocusRequest old=focus;focus=null;
+        if(old!=null)audio.abandonAudioFocusRequest(old);
+    }
+    public void setSharedAudio(boolean enabled){
+        if(enabled==output.sharedAudio())return;
+        boolean granted;
+        try{granted=output.setSharedAudio(enabled,playing||loading);}
+        catch(RuntimeException e){granted=false;}
+        if(!granted){error=FOCUS_ERROR;pause();}
+        else if(FOCUS_ERROR.equals(error))error="";
+        publish();
+    }
+    public void setMasterVolume(float value){
+        if(output.setMasterVolume(value,now(),playing))wakeTick();
     }
     public void selectScene(String id){
         if(profile.scene.equals(id))return;
@@ -177,7 +217,7 @@ public final class PlaybackService extends Service {
         }
         gate.invalidate();
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
-        if(playing){engine.pause();playing=false;main.removeCallbacks(tick);}
+        if(playing){engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
         mixRevision++;profile.useWake(name,custom,music);
         timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
         waking=true;wakeTarget=goal;lastPhase="off";
@@ -190,12 +230,7 @@ public final class PlaybackService extends Service {
         for(float t:targets)if(t>0){requested=true;break;}
         if(requested&&!engine.audible(targets)){fail("В этом миксе нет доступных записей.");return;}
         try{
-            if(!focusHeld){
-                if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
-                    fail("Звук сейчас занят другим приложением.");return;
-                }
-                focusHeld=true;
-            }
+            if(!output.ensureFocus()){fail(FOCUS_ERROR);return;}
             loading=true;engaged=true;error="";media.setActive(true);publish();
             main.removeCallbacks(loadTimeout);main.postDelayed(loadTimeout,15000);
             engine.open(this::readyToPlay);
@@ -239,7 +274,7 @@ public final class PlaybackService extends Service {
     private void releaseSystem(){
         releaseStartupLease();
         if(cpu.isHeld())cpu.release();
-        if(focusHeld){audio.abandonAudioFocusRequest(focus);focusHeld=false;}
+        output.settleMaster(now());output.releaseFocus();
     }
     private void releaseStartupLease(){WakeStartLease.release(startupLease);startupLease=null;}
     private void fail(String message){
@@ -265,10 +300,10 @@ public final class PlaybackService extends Service {
         float attack=Math.min(1f,(n-resumedAt)/200f);
         long wakeLeft=wakeTimer.sleepLeft(n);
         float wakeGain=waking?SessionTimer.wakeGain(wakeLeft,wakeTarget):1;
-        try{engine.render(n,attack*timer.sleepGain(n)*wakeGain);}
+        try{engine.render(n,output.gainAt(n)*attack*timer.sleepGain(n)*wakeGain);}
         catch(IllegalStateException e){fail("Воспроизведение прервано. Нажмите Play для повтора.");return;}
         long sleep=timer.sleepLeft(n);
-        long delay=engine.moving(n)||attack<1||(sleep>0 && sleep<=4000)
+        long delay=engine.moving(n)||output.moving(n)||attack<1||(sleep>0 && sleep<=4000)
             ||(waking&&(wakeLeft>540000 || wakeLeft<=4000))?35:1000;
         if(sleep>0)delay=Math.min(delay,sleep>4000?sleep-4000:sleep);
         if(waking)delay=Math.min(delay,wakeLeft>4000?wakeLeft-4000:wakeLeft);
