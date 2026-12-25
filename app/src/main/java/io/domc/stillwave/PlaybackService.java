@@ -33,6 +33,13 @@ public final class PlaybackService extends Service {
     private PlaybackOutput output;
     private NotificationManager notices;
     private PowerManager.WakeLock cpu;
+    private static final float DEFAULT_BPM=108f;
+    private SharedPreferences prefs;
+    private float focusRhythm,walkRhythm,walkBpm,effectiveBpm;
+    private boolean focusLofi,walkLofi,walkSync;
+    private WalkSteps steps;
+    private float sentRhythm=Float.NaN,sentBpm=Float.NaN;
+    private boolean sentLofi;
     private boolean deepSleep=true;
     private boolean playing,loading,engaged,foreground,waking;
     private float wakeTarget=.55f;
@@ -51,7 +58,8 @@ public final class PlaybackService extends Service {
     public static final class State {
         public final String scene,phase,error;
         public final boolean playing,loading,adaptive,pomodoro,waking,sharedAudio,deepSleep;
-        public final float masterVolume;
+        public final float masterVolume,rhythm,walkBpm,effectiveBpm;
+        public final boolean lofi,walkSync,stepAvailable,walking;
         public final float[] levels,baseLevels;
         public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision;
         public final int workMinutes,breakMinutes;
@@ -61,6 +69,8 @@ public final class PlaybackService extends Service {
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
             waking=s.waking;mixRevision=s.mixRevision;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
+            rhythm=s.rhythm();lofi=s.lofi();walkBpm=s.walkBpm;effectiveBpm=s.effectiveBpm;
+            walkSync=s.walkSync;stepAvailable=s.steps.available();walking=stepAvailable&&s.steps.walking(n);
             deepSleep=s.deepSleep;sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
         }
     }
@@ -74,7 +84,12 @@ public final class PlaybackService extends Service {
         audio=getSystemService(AudioManager.class);notices=getSystemService(NotificationManager.class);
         cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
         cpu.setReferenceCounted(false);
-        SharedPreferences prefs=getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE);
+        steps=new WalkSteps(this,main);
+        prefs=getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE);
+        focusRhythm=readNumber("focus_rhythm",0,0,1);walkRhythm=readNumber("walk_rhythm",.75f,0,1);
+        focusLofi=readFlag("focus_lofi");walkLofi=readFlag("walk_lofi");
+        walkBpm=readNumber("walk_bpm",DEFAULT_BPM,55,160);walkSync=readFlag("walk_sync");
+        activity();
         try{deepSleep=prefs.getBoolean(DEEP_SLEEP,true);}catch(ClassCastException bad){deepSleep=true;}
         engine.deepSleep(deepSleep);
         output=new PlaybackOutput(new PlaybackOutput.Settings(){
@@ -109,9 +124,9 @@ public final class PlaybackService extends Service {
     }
     private boolean requestFocus(long token){
         AudioFocusRequest request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(true)
+            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener(change->{
-                if(change<0&&output.handlesFocusLoss(token)&&(playing||loading))pause();
+                if(change<0&&change!=AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK&&output.handlesFocusLoss(token)&&(playing||loading))pause();
                 // Shared mode skips audio focus; stale callbacks and GAIN never restart transport.
             },main).build();
         if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;
@@ -138,6 +153,53 @@ public final class PlaybackService extends Service {
         if(enabled==deepSleep)return;
         deepSleep=enabled;getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE).edit().putBoolean(DEEP_SLEEP,enabled).apply();
         engine.deepSleep(enabled&&!waking);
+    }
+    private float readNumber(String key,float fallback,float min,float max){
+        try{float v=prefs.getFloat(key,fallback);return v>=min&&v<=max?v:fallback;}
+        catch(ClassCastException bad){return fallback;}
+    }
+    private boolean readFlag(String key){
+        try{return prefs.getBoolean(key,false);}catch(ClassCastException bad){return false;}
+    }
+    private boolean inWalk(){return !waking&&"walk".equals(profile.scene);}
+    private boolean inFocus(){return !waking&&"focus".equals(profile.scene);}
+    private float rhythm(){return inWalk()?walkRhythm:inFocus()?focusRhythm:0;}
+    private boolean lofi(){return inWalk()?walkLofi:inFocus()&&focusLofi;}
+    public void setRhythm(float value){
+        if(!MixProfile.valid(value)||(!inWalk()&&!inFocus())||value==rhythm())return;
+        if(inWalk())walkRhythm=value;else focusRhythm=value;
+        prefs.edit().putFloat(inWalk()?"walk_rhythm":"focus_rhythm",value).apply();activity();
+    }
+    public void setLofi(boolean value){
+        if((!inWalk()&&!inFocus())||value==lofi())return;
+        if(inWalk())walkLofi=value;else focusLofi=value;
+        prefs.edit().putBoolean(inWalk()?"walk_lofi":"focus_lofi",value).apply();activity();
+    }
+    public void setWalkBpm(float value){
+        if(!inWalk()||!(value>=55f&&value<=160f)||value==walkBpm)return;
+        walkBpm=value;prefs.edit().putFloat("walk_bpm",value).apply();activity();
+    }
+    public void setWalkSync(boolean enabled){
+        if(enabled&&(!inWalk()||!steps.available()))return;
+        if(walkSync==enabled)return;
+        walkSync=enabled;prefs.edit().putBoolean("walk_sync",enabled).apply();activity();
+    }
+    private void activity(){
+        long n=now();
+        steps.configure(inWalk()&&playing&&walkSync,n);
+        effectiveBpm=inWalk()?steps.tempo(n,walkBpm):DEFAULT_BPM;
+        float r=rhythm();boolean l=lofi();
+        if(r!=sentRhythm||l!=sentLofi||effectiveBpm!=sentBpm){
+            engine.activity(r,l,effectiveBpm);sentRhythm=r;sentLofi=l;sentBpm=effectiveBpm;
+        }
+    }
+    private void soundScene(){
+        // Manual scene edits during an alarm must not activate Walk's generator path.
+        engine.scene(waking&&"walk".equals(profile.scene)?"nature":profile.scene);
+        activity();
+    }
+    public AudioVisualSignal.Frame visualSignal(){
+        return playing?engine.visualSignal(now()):AudioVisualSignal.SILENT;
     }
     public void selectScene(String id){
         if(profile.scene.equals(id))return;
@@ -171,7 +233,7 @@ public final class PlaybackService extends Service {
     }
     private void retarget(long duration){
         int h=hour();lastPart=MixProfile.daypart(h);
-        engine.scene(profile.scene);engine.mix(profile.levels(h),now(),playing?duration:0);wakeTick();
+        soundScene();engine.mix(profile.levels(h),now(),playing?duration:0);wakeTick();
     }
     public void setSleepTimer(int minutes){timer.sleep(minutes,now());lastPhase="off";wakeTick();}
     public void setPomodoro(int workMinutes,int breakMinutes){
@@ -229,7 +291,7 @@ public final class PlaybackService extends Service {
         if(playing){engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
         mixRevision++;profile.useWake(name,custom,music);
         timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
-        waking=true;wakeTarget=goal;lastPhase="off";
+        waking=true;wakeTarget=goal;lastPhase="off";activity();
         beginPlaying();
     }
     private void beginPlaying(){
@@ -252,7 +314,7 @@ public final class PlaybackService extends Service {
             long n=now();reconcilePhase(n);
             int h=hour();float[] targets=profile.levels(h);
             resumedAt=n;lastPart=MixProfile.daypart(h);
-            engine.deepSleep(deepSleep&&!waking);engine.scene(profile.scene);engine.mix(targets,n,0);playing=true;
+            engine.deepSleep(deepSleep&&!waking);soundScene();engine.mix(targets,n,0);playing=true;
             if(!cpu.isHeld())cpu.acquire();
             releaseStartupLease(); // transfer CPU ownership without an uncovered interval
             timer.resume(n);if(waking)wakeTimer.resume(n);
@@ -281,6 +343,7 @@ public final class PlaybackService extends Service {
         else {stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelfResult(startId);}
     }
     private void releaseSystem(){
+        steps.stop();effectiveBpm=inWalk()?walkBpm:DEFAULT_BPM;
         releaseStartupLease();
         if(cpu.isHeld())cpu.release();
         output.settleMaster(now());output.releaseFocus();
@@ -303,9 +366,9 @@ public final class PlaybackService extends Service {
         int h=hour();int part=MixProfile.daypart(h);
         boolean phaseChange=reconcilePhase(n);
         if(phaseChange || (part!=lastPart&&profile.adaptive)){
-            engine.scene(profile.scene);engine.mix(profile.levels(h),n,SCENE_MS);publish();
+            soundScene();engine.mix(profile.levels(h),n,SCENE_MS);publish();
         }
-        lastPart=part;
+        lastPart=part;activity();
         float attack=Math.min(1f,(n-resumedAt)/200f);
         long wakeLeft=wakeTimer.sleepLeft(n);
         float wakeGain=waking?SessionTimer.wakeGain(wakeLeft,wakeTarget):1;
@@ -333,7 +396,7 @@ public final class PlaybackService extends Service {
     private String title(){
         if(waking)return "Мягкое пробуждение";
         switch(profile.scene){case "focus":return "Фокус";case "relax":return "Отдых";
-            case "sleep":return "Сон";case "nature":return "Природа";default:return profile.scene;}
+            case "sleep":return "Сон";case "nature":return "Природа";case "walk":return "Прогулка";default:return profile.scene;}
     }
     private Notification notification(){
         Notification.Builder b=new Notification.Builder(this,CHANNEL)
@@ -367,7 +430,7 @@ public final class PlaybackService extends Service {
     }
     private void publish(){updateMedia();if(foreground||engaged)notices.notify(NOTICE,notification());}
     @Override public void onDestroy(){
-        main.removeCallbacks(loadTimeout);main.removeCallbacks(tick);unregisterReceiver(unplug);engine.release();releaseSystem();
+        playing=false;loading=false;main.removeCallbacks(loadTimeout);main.removeCallbacks(tick);unregisterReceiver(unplug);engine.release();releaseSystem();
         media.release();stopForeground(STOP_FOREGROUND_REMOVE);notices.cancel(NOTICE);super.onDestroy();
     }
 }
