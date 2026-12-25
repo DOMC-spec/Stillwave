@@ -54,6 +54,7 @@ public final class UiProbe extends Instrumentation {
             });
             idle(()->{require(button("Погружение").isShown(),"Back failed to restore scene");tap("Микшер");});
             awaitService();
+            checkGroups();
             idle(()->{
                 SeekBar slider=firstSlider(activity.getWindow().getDecorView());
                 require(slider!=null,"No accessible native slider on default list mixer");
@@ -114,6 +115,46 @@ public final class UiProbe extends Instrumentation {
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Playback service did not bind");
     }
+    private void checkGroups(){
+        String[] groups={"Генераторы музыки","Записи музыки","Вода и погода","Лес и камин","Цветные шумы"};
+        View root=activity.getWindow().getDecorView();
+        idle(()->{
+            require(visibleSliders(root)==0,"Categories should start collapsed");
+            for(String group:groups){
+                View header=prefix(root,group+". ",false);
+                require(header!=null&&header.isShown()&&header.performClick(),"Category cannot expand: "+group);
+            }
+            require(visibleSliders(root)==18,"Could not reach all 18 individual lanes");
+        });
+        int[] gains=new int[18];String[] labels=new String[18];
+        idle(()->{
+            int i=0;
+            for(SeekBar bar:ranges(root)){
+                gains[i]=bar.getProgress();labels[i++]=bar.getContentDescription().toString();
+            }
+            require(find(root,"Только включённые",false).performClick(),"No active-only scope");
+        });
+        idle(()->{
+            int active=0;
+            for(int i=0;i<18;i++){
+                View bar=find(root,labels[i],false);require(bar.isShown()==(gains[i]>0),"Filter mismatch: "+labels[i]);
+                if(gains[i]>0)active++;
+            }
+            require(active>0&&active<18&&active==visibleSliders(root),"Filter wasn't selective");
+            find(root,"Только включённые",false).performClick();
+        });
+        idle(()->{
+            require(visibleSliders(root)==18,"Full scope lost expanded categories");
+            for(int i=0;i<18;i++)require(((SeekBar)find(root,labels[i],false)).getProgress()==gains[i],"Filter changed gain: "+labels[i]);
+        });
+    }
+    private java.util.ArrayList<SeekBar> ranges(View v){
+        java.util.ArrayList<SeekBar> result=new java.util.ArrayList<>();
+        if(v instanceof SeekBar)result.add((SeekBar)v);
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)result.addAll(ranges(g.getChildAt(i)));}
+        return result;
+    }
+    private int visibleSliders(View tree){int n=0;for(SeekBar b:ranges(tree))if(b.isShown())n++;return n;}
     private RadioButton profile(String title){
         View v=find(activity.getWindow().getDecorView(),"Профиль музыки сна: "+title,false);
         require(v instanceof RadioButton,"Missing native profile control: "+title);return (RadioButton)v;

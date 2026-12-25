@@ -38,6 +38,13 @@ public final class MainActivity extends Activity {
     private long checkedAlarmAt=-10_000L,cachedAlarmAt;
     private final Part[] modeParts=new Part[4];private final TextView[] modeLabels=new TextView[4];private final Glyph[] modeIcons=new Glyph[4];
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
+    private final MixerSections sections=new MixerSections();
+    private final LinearLayout[] sectionCards=new LinearLayout[MixerSections.NAMES.length],sectionBodies=new LinearLayout[MixerSections.NAMES.length],layerRows=new LinearLayout[LAYERS.length];
+    private final Part[] sectionButtons=new Part[MixerSections.NAMES.length];
+    private final TextView[] sectionCounts=new TextView[MixerSections.NAMES.length];
+    private final Glyph[] sectionArrows=new Glyph[MixerSections.NAMES.length];
+    private final boolean[] trackingLayer=new boolean[LAYERS.length];
+    private TextView scopeSummary;
     private int appliedPalette;
     private BalanceMixerView balanceMixer;
     private LinearLayout sleepPanel;private RadioGroup sleepChoices;
@@ -69,7 +76,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
-        if(state!=null){sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
+        if(state!=null){sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly"));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         getWindow().setStatusBarColor(0x00000000);getWindow().setNavigationBarColor(0x00000000);
@@ -89,7 +96,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
@@ -144,6 +151,7 @@ public final class MainActivity extends Activity {
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         sleepPanel=null;sleepChoices=null;deepChoice=classicChoice=null;
+        scopeSummary=null;Arrays.fill(trackingLayer,false);Arrays.fill(layerRows,null);Arrays.fill(sectionCards,null);
         selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
         scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(FULL,0,1f));
@@ -277,7 +285,7 @@ public final class MainActivity extends Activity {
     }
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
-        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка для сна и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Ноль выключает слой. Генератор сна меняет музыку для сцен «Сон», «Фокус» и «Отдых».");
+        heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка для сна и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Открой категорию или оставь только включённые слои. Ноль выключает звук отдельного слоя.");
         addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
@@ -326,7 +334,24 @@ public final class MainActivity extends Activity {
         add(body,balanceMixer);
     }
     private void addMixerSliders(){
-        LinearLayout sheet=box(color(R.color.sw_surface),23);for(int i=0;i<LAYERS.length;i++){
+        LinearLayout scope=box(color(R.color.sw_selected_surface),19);
+        Switch only=styledSwitch("Только включённые");only.setText("Только включённые");only.setChecked(sections.activeOnly);
+        only.setOnCheckedChangeListener((button,checked)->{sections.activeOnly=checked;refresh();});
+        add(scope,only);scopeSummary=tx("",13,color(R.color.sw_muted),false);add(scope,scopeSummary);add(body,scope);
+        for(int g=0;g<sectionCards.length;g++){
+            final int group=g;
+            LinearLayout block=col();sectionCards[g]=block;gap(block,6);
+            LinearLayout card=col();card.setBackground(shape(color(R.color.sw_surface),18));add(block,card);
+            Part header=new Part(color(R.color.sw_surface),18,()->{sections.toggle(group);refresh();});
+            header.setGravity(Gravity.CENTER_VERTICAL);pad(header,15,10);LinearLayout words=col();
+            add(words,tx(MixerSections.NAMES[g],17,color(R.color.sw_on_surface),true));gap(words,3);
+            sectionCounts[g]=tx("",13,color(R.color.sw_muted),false);add(words,sectionCounts[g]);weight(header,words,WR);
+            sectionArrows[g]=new Glyph(this,"arrow",color(R.color.sw_secondary));header.addView(sectionArrows[g],lp(20,20));
+            asButton(header,MixerSections.NAMES[g]);sectionButtons[g]=header;add(card,header);
+            LinearLayout contents=col();pad(contents,14,4);sectionBodies[g]=contents;add(card,contents);add(body,block);
+        }
+        for(int i=0;i<LAYERS.length;i++){
+            int group=MixerSections.group(LAYERS[i]);LinearLayout sheet=col();layerRows[i]=sheet;add(sectionBodies[group],sheet);
             String raw=MixProfile.recordingKey(LAYERS[i]);
             available[i]=raw==null||getResources().getIdentifier(raw,"raw",getPackageName())!=0;
             String title=LayerLabels.title(LAYERS[i]);
@@ -336,10 +361,38 @@ public final class MainActivity extends Activity {
                 private PlaybackService source;private long revision;private boolean dragging;
                 private boolean valid(){return s.isEnabled()&&available[n]&&service!=null&&(!dragging||(source==service&&revision==service.snapshot().mixRevision));}
                 public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&valid()){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
-                public void onStartTrackingTouch(SeekBar s){dragging=true;source=service;revision=service==null?Long.MIN_VALUE:service.snapshot().mixRevision;}
-                public void onStopTrackingTouch(SeekBar s){if(valid()&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);dragging=false;source=null;refresh();}});
-            add(sheet,s);if(i<LAYERS.length-1)gap(sheet,2);
-        }add(body,sheet);
+                public void onStartTrackingTouch(SeekBar s){trackingLayer[n]=true;dragging=true;source=service;revision=service==null?Long.MIN_VALUE:service.snapshot().mixRevision;}
+                public void onStopTrackingTouch(SeekBar s){if(valid()&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);trackingLayer[n]=false;dragging=false;source=null;refresh();}});
+            add(sheet,s);
+        }
+    }
+    private Switch styledSwitch(String description){
+        Switch sw=new Switch(this);sw.setTextSize(16);sw.setTextColor(color(R.color.sw_on_surface));
+        sw.setTrackTintList(null);sw.setThumbTintList(null);sw.setTrackResource(R.drawable.sw_switch_track);
+        sw.setThumbResource(R.drawable.sw_switch_thumb);sw.setSplitTrack(false);sw.setSwitchMinWidth(d(52));
+        sw.setSwitchPadding(d(8));sw.setMinimumHeight(d(48));sw.setContentDescription(description);return sw;
+    }
+    private void refreshSections(PlaybackService.State s){
+        if(scopeSummary==null)return;
+        int allActive=0;
+        for(int g=0;g<sectionCards.length;g++){
+            int active=0,total=0;boolean anyShown=false;
+            for(int i=0;i<LAYERS.length;i++)if(MixerSections.group(LAYERS[i])==g){
+                float level=s!=null&&available[i]?s.levels[i]:0;
+                total++;if(level>0)active++;
+                boolean show=sections.include(level,trackingLayer[i]);anyShown|=show;
+                layerRows[i].setVisibility(show?View.VISIBLE:View.GONE);
+            }
+            allActive+=active;boolean expanded=sections.expanded(g);
+            sectionCards[g].setVisibility(anyShown?View.VISIBLE:View.GONE);
+            sectionBodies[g].setVisibility(expanded?View.VISIBLE:View.GONE);sectionArrows[g].setRotation(expanded?90:0);
+            String count=s==null?"Подключение…":"Включено: "+active+" из "+total;
+            text(sectionCounts[g],count);
+            String desc=MixerSections.NAMES[g]+". "+count+". "+(expanded?"Свернуть":"Раскрыть");
+            if(!desc.contentEquals(sectionButtons[g].getContentDescription()))sectionButtons[g].setContentDescription(desc);
+        }
+        text(scopeSummary,s==null?"Подключение…":sections.activeOnly&&allActive==0?
+                "Все слои выключены. Сними фильтр, чтобы добавить звук.":"Включено слоёв: "+allActive+" из "+LAYERS.length);
     }
     private void timersPage(){
         heading("СТУДИЯ  /  03","Таймеры","На паузе отсчёт замрёт. Таймер сна и Pomodoro заменяют друг друга.");
@@ -375,6 +428,7 @@ public final class MainActivity extends Activity {
             if(!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
             sliders[i].setEnabled(true);
         }
+        refreshSections(s);
         if(balanceMixer!=null&&service!=renderedService)balanceMixer.setEditingEnabled(false);
         renderedService=service;
         if(balanceMixer!=null){
