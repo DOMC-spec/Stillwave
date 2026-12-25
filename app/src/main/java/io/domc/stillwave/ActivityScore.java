@@ -59,29 +59,135 @@ final class ActivityScore {
         }
     }
 
+    /** One pitched note with audible attack and release. A note never steals another tail.
+     * The lightly modulated electric tine, hollow pluck and round bass use different spectra. */
+    private static final class Tone {
+        int phase,twin,inc,detune,remaining,age,voice;
+        float panL,panR,env,decay,attack,release;
+        void note(int midi,int voice,double seconds,float gain,float pan){
+            this.voice=voice;inc=STEPS[midi];detune=(int)(inc*1.0016);phase=twin=age=0;
+            remaining=(int)(seconds*RATE);env=1;
+            decay=(float)Math.exp(-(voice==2?3.5:voice==1?3.0:1.55)/remaining);
+            attack=1f/(voice==0?235:voice==1?100:305);release=1f/Math.min(1700,remaining/3);
+            panL=gain*(1-pan);panR=gain*(1+pan);
+        }
+        float next(){
+            float edge=Math.min(1,Math.min(++age*attack,remaining*release));
+            float e=edge*edge*(3-2*edge)*env,x;
+            if(voice==2){
+                // Tine initially brightens the fundamental then recedes into a warm body.
+                int tint=(int)(env*218000000*wave(twin*2));
+                x=.73f*wave(phase+tint)+.21f*wave(twin)+.06f*env*wave(phase*3);
+            }else if(voice==1){
+                x=.60f*wave(phase)+(.20f+.07f*env)*wave(phase*2)+.13f*env*wave(phase*3);
+            }else x=.79f*wave(phase)+.17f*wave(phase*2)+.04f*wave(phase*3);
+            phase+=inc;twin+=detune;env*=decay;remaining--;return x*e;
+        }
+    }
+
+    private static final class Ensemble {
+        final Drums drums;final Tone[] tones;
+        final float[] roomL,roomR;int lp,rp;float l,r;
+        Ensemble(boolean soft,int seed){
+            drums=new Drums(soft,seed);tones=new Tone[soft?14:10];
+            for(int i=0;i<tones.length;i++)tones[i]=new Tone();
+            roomL=new float[soft?4739:3583];roomR=new float[soft?5857:5347];
+        }
+        void note(int pitch,int voice,double seconds,float amp,float pan){
+            for(Tone t:tones)if(t.remaining==0){t.note(pitch,voice,seconds,amp,pan);return;}
+        }
+        void sample(){
+            float left=0,right=0;
+            for(Tone t:tones)if(t.remaining>0){float x=t.next();left+=t.panL*x;right+=t.panR*x;}
+            // Small asymmetric reflections of the pitched parts only; the low drum stays central.
+            float a=roomL[lp],b=roomR[rp];roomL[lp]=left+.16f*b;roomR[rp]=right+.16f*a;
+            if(++lp==roomL.length)lp=0;if(++rp==roomR.length)rp=0;
+            drums.tick();l=left+.19f*b+drums.l;r=right+.19f*a+drums.r;
+        }
+    }
+
+    private static final int MORPH=RATE*2;
     private final Random form;
     private final int tonic;
-    private final Drums beat;
+    private final Ensemble pulse,loft;
     private double tickPhase,bpm=108,wantBpm=108;
-    private int tick;private boolean first=true;
+    private long bar=-1;
+    private int tick,styleMix,wantStyle,home,away,reply,upper,color,swing,root;
+    private boolean first=true;
     ActivityScore(long seed){
         // Identical session transposition to both legacy faders; independent phrase choices.
         tonic=43+new Random(seed).nextInt(4);form=new Random(seed^0x2400bc17L);
-        beat=new Drums(false,form.nextInt());
+        pulse=new Ensemble(false,form.nextInt());loft=new Ensemble(true,form.nextInt());
     }
-    void style(boolean lofi,float tempo){wantBpm=tempo;if(first)bpm=tempo;}
+    void style(boolean lofi,float tempo){
+        wantBpm=tempo;wantStyle=lofi?MORPH:0;
+        if(first){bpm=tempo;styleMix=wantStyle;}
+    }
+    private int note(int degree){return tonic+(degree/5)*12+SCALE[degree%5];}
+    private void downbeat(){
+        bar++;
+        if((bar&7)==0){
+            home=form.nextInt(3)==0?4:0;away=(home+1+form.nextInt(3))%5;
+            reply=1+form.nextInt(2);upper=2+form.nextInt(3);swing=26+form.nextInt(4);
+        }
+        // Eight-bar sentence: establish the home, lift, answer, leave space before returning.
+        int line=(int)(bar&7);
+        root=line==2||line==3||line==6?away:line==4?(home+3)%5:home;
+        color=form.nextInt(4);
+    }
     private void event(){
-        int t=tick%48;
-        if(t==0)beat.foot(.078f);
-        if(t==24)beat.metal.hit(.028f);
-        if(tick==48||tick==144)beat.skin.hit(.031f);
+        if(tick==0)downbeat();
+        int t=tick%48,quarter=tick/48,line=(int)(bar&7);
+        double length=60/bpm;
+        Drums d=pulse.drums;
+        if(t==0)d.foot(quarter==0?.081f:quarter==2?.077f:.073f);
+        if(t==24)d.metal.hit(quarter==1||quarter==3?.030f:.023f);
+        if(t==36&&quarter==3&&(color&1)!=0)d.metal.hit(.013f);
+        if(tick==48||tick==144)d.skin.hit(.027f);
+        // Offbeat bass leaves the kick a pocket. The high voice asks then answers on
+        // alternate bars, with a shorter pickup at the end of selected phrases.
+        if(t==24&&!(line==7&&quarter==3)){
+            int degree=root+(quarter==3&&(line&1)!=0?reply:quarter==2&&color==3?3:0);
+            pulse.note(note(degree)-12,0,.47*length,.055f,0);
+        }
+        if(tick==12||tick==84||(tick==156&&(line&1)==0)||(tick==180&&line==3)){
+            int degree=root+5+(tick==12?upper:tick==84?upper+reply:tick==156?1:3);
+            pulse.note(note(degree),1,(tick==84?.80:.55)*length,.029f,tick==84?.30f:-.23f);
+            if(tick==12&&(line&1)==0)pulse.note(note(degree-2),1,.83*length,.015f,.33f);
+        }
+
+        // Separate lo-fi drummer: swung brushes, slightly late backbeats, and a second
+        // footfall which sometimes anticipates beat three. Not a filtered four-on-the-floor.
+        d=loft.drums;
+        if(tick==0||tick==(line%3==2?84:96))d.foot(tick==0?.071f:.062f);
+        if(tick==49||tick==146)d.skin.hit(.044f);
+        if(t==1||t==swing)d.metal.hit(t==1?.017f:.024f);
+        if(tick==169&&line==3)d.skin.hit(.016f);
+        if(tick==0||tick==96||(tick==168&&(line&1)!=0)){
+            int degree=root+(tick==96&&(line&1)==0?3:tick==168?reply:0);
+            loft.note(note(degree)-12,0,(tick==168?.45:1.6)*length,.049f,0);
+        }
+        if(tick==2||tick==98&&line!=7||tick==144+swing&&line==5){
+            int inversion=(line==3||line==4)?1:0;
+            int base=root+4+inversion;
+            double hold=(tick==2?2.45:1.65)*length;
+            loft.note(note(base),2,hold,.029f,-.21f);
+            loft.note(note(base+2),2,hold*.94,.022f,.29f);
+            loft.note(note(base+(line==2?5:4)),2,hold*1.06,.018f,-.34f);
+        }
+        if(tick==48+swing&&(line==1||line==5)||tick==144+swing&&line==2)
+            loft.note(note(root+8+(line==5?reply:0)),2,.89*length,.021f,.34f);
     }
     void render(short[] pcm,int n){
         if(first){first=false;event();}
         for(int i=0;i<n;i++){
             // Slew tempo without resetting beat phase or any voices.
             double diff=wantBpm-bpm;bpm+=Math.max(-10.0/RATE,Math.min(10.0/RATE,diff));
-            beat.tick();pcm[2*i]=pcm(beat.l);pcm[2*i+1]=pcm(beat.r);
+            pulse.sample();loft.sample();
+            float w=styleMix/(float)MORPH;
+            pcm[2*i]=pcm(pulse.l+(loft.l-pulse.l)*w);
+            pcm[2*i+1]=pcm(pulse.r+(loft.r-pulse.r)*w);
+            styleMix+=Integer.compare(wantStyle,styleMix);
             tickPhase+=bpm*(48.0/(60.0*RATE));
             if(tickPhase>=1){tickPhase-=1;tick=(tick+1)%BAR;event();}
         }
