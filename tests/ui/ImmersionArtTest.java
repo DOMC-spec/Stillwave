@@ -124,14 +124,14 @@ public final class ImmersionArtTest {
     static void motionPauses(){
         ImmersionArt.Motion clock=new ImmersionArt.Motion();
         clock.update(1000,true,true,true,true);
-        require(clock.running()&&Math.abs(clock.seconds(2000)-1)<.001f,"real playback advances");
+        require(clock.running()&&Math.abs(clock.step(1040)-.04f)<.001f,"real playback advances");
         boolean[][] blocked={{false,true,true,true},{true,false,true,true},{true,true,false,true},{true,true,true,false}};
         for(boolean[] p:blocked){
             clock.update(2000,p[0],p[1],p[2],p[3]);
-            require(!clock.running()&&clock.seconds(6000)==1,"freeze on hide / reduced motion / pause / silence");
+            require(!clock.running()&&Math.abs(clock.seconds()-.04f)<.001f,"freeze on hide / reduced motion / pause / silence");
             clock.update(6000,true,true,true,true);
-            require(clock.running()&&clock.seconds(6000)==1,"resume without jumping");
-            clock=new ImmersionArt.Motion();clock.update(1000,true,true,true,true);
+            require(clock.running()&&Math.abs(clock.seconds()-.04f)<.001f,"resume without jumping");
+            clock=new ImmersionArt.Motion();clock.update(1000,true,true,true,true);clock.step(1040);
         }
     }
     public static void main(String[] args)throws Exception{

@@ -11,9 +11,9 @@ public final class ImmersionProbe {
   static void cancel(ImmersionView v,Runnable stale){check(v.posted.isEmpty(),"queued animation not removed");int n=v.invalidations;stale.run();check(v.invalidations==n&&v.posted.isEmpty(),"old callback animates after closure");}
   public static void main(String[] args){
     Context c=new Context();PlaybackService.State s=new PlaybackService.State();
-    ImmersionView portrait=new ImmersionView(c);portrait.setPlayback(s);frame(portrait,false);portrait.onAttachedToWindow();frame(portrait,true);
+    ImmersionView portrait=new ImmersionView(c);portrait.setSignalSource(()->new AudioVisualSignal.Frame(.3f,.2f,.15f,.4f));portrait.setPlayback(s);frame(portrait,false);portrait.onAttachedToWindow();frame(portrait,true);
     Runnable old=portrait.posted.get(0);portrait.onDetachedFromWindow();cancel(portrait,old);
-    ImmersionView landscape=new ImmersionView(c);landscape.w=400;landscape.h=200;landscape.setActive(false);landscape.setPlayback(s);landscape.onAttachedToWindow();frame(landscape,false);
+    ImmersionView landscape=new ImmersionView(c);landscape.setSignalSource(()->new AudioVisualSignal.Frame(.3f,.2f,.15f,.4f));landscape.w=400;landscape.h=200;landscape.setActive(false);landscape.setPlayback(s);landscape.onAttachedToWindow();frame(landscape,false);
     landscape.setActive(true);frame(landscape,true);
     for(int i=0;i<50;i++){
       old=landscape.posted.get(0);
