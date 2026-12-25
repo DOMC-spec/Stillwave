@@ -262,7 +262,7 @@ public final class PlaybackService extends Service {
         main.postDelayed(tick,Math.max(1,delay));
     }
     private PendingIntent openApp(){
-        Intent i=new Intent().setClassName(this,getPackageName()+".MainActivity")
+        Intent i=new Intent(this,MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(this,40,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }

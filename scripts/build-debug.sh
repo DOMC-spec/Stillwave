@@ -17,13 +17,13 @@ SRC="$ROOT/app/src/main"
 python3 - "$SRC/AndroidManifest.xml" "$W/AndroidManifest.xml" <<'PY'
 import sys, xml.etree.ElementTree as ET
 ET.register_namespace('android','http://schemas.android.com/apk/res/android')
-manifest = ET.parse(sys.argv[1]); manifest.getroot().set('package', 'io.domc.stillwave')
+manifest = ET.parse(sys.argv[1]); manifest.getroot().set('package', 'io.domc.stillwave.beta')
 manifest.write(sys.argv[2], encoding='utf-8', xml_declaration=True)
 PY
 "$BT/aapt2" compile --dir "$SRC/res" -o "$W/resources.zip"
 assets=(); [[ ! -d "$SRC/assets" ]] || assets=(-A "$SRC/assets")
 "$BT/aapt2" link -I "$PLAT" --manifest "$W/AndroidManifest.xml" --java "$W/gen" \
-  --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name '1.0.0' \
+  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 2 --version-name '1.1.0' \
   --debug-mode -0 ogg -0 wav -0 mp3 -0 m4a -0 flac "${assets[@]}" -o "$W/resources.apk" "$W/resources.zip"
 # Preserve paths containing spaces; use class files via a jar to keep d8 arguments short.
 mapfile -d '' -t javafiles < <(find "$SRC/java" "$W/gen" -type f -name '*.java' -print0)
@@ -33,7 +33,7 @@ java -m jdk.jartool/sun.tools.jar.Main --create --no-manifest --file "$W/app.jar
 "$BT/d8" --debug --min-api 26 --lib "$PLAT" --output "$W/dex" "$W/app.jar"
 (cd "$W/dex" && zip -q -0 "$W/resources.apk" classes*.dex)
 "$BT/zipalign" -P 16 -f 4 "$W/resources.apk" "$W/aligned.apk"
-KS=${STILLWAVE_DEBUG_KEYSTORE:-$HOME/.local/share/stillwave/debug.keystore}
+KS=${STILLWAVE_DEBUG_KEYSTORE:-$HOME/.local/share/stillwave/beta-test.keystore}
 if [[ ! -f $KS ]]; then
   mkdir -p "$(dirname -- "$KS")"
   (umask 077; keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
