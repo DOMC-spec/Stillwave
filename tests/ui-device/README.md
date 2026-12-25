@@ -15,7 +15,7 @@ installed on the selected emulator. A successful run returns **PASS** plus Instr
 The probe launches the app and checks all eight caption centroids, the system palette and the rendered M3 thumb.
 It enters/exits Immersion, checks its night control and the 18 separate detailed ranges across five collapsible sections, including both live
 generators and both legacy recordings. It verifies active-only filtering never changes gains; in Focus/Walk it changes tempo, style and rhythm through native controls and checks round trips do not leak settings between scenes. It does not opt in to physical sensors. Through the public Settings screen it temporarily selects the XY
-view and verifies a square >96dp, four measured, untruncated labels on four sides, and four accessible
+view, verifies a square >96dp and both native axes of the scene-specific XY control, changes and restores both axes independently without playing, then opens the retained four-track editor and verifies four measured, untruncated labels on four sides and four accessible
 48dp+ precision ranges with unchanged values; then it restores the detailed view. In Sleep it changes the profile through the native radio controls, checks the mixer reflects the choice without starting playback, and restores the original profile and Focus scene. It neither plays audio
 nor sets an alarm or changes system settings. For accessibility coverage,
 run again on an isolated emulator with increased font scale and two dissimilar system color palettes.
