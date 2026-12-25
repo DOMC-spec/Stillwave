@@ -1,0 +1,315 @@
+package io.domc.stillwave;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ServiceInfo;
+import android.media.*;
+import android.media.session.*;
+import android.os.*;
+
+import java.io.IOException;
+import java.time.LocalTime;
+
+/** Single owner of the media session, timers and gains; bound local clients call on the main looper. */
+public final class PlaybackService extends Service {
+    public static final String[] KEYS=MixProfile.KEYS.clone();
+    public static final String ACTION_WAKE="io.domc.stillwave.WAKE";
+    public static final String EXTRA_WAKE_SCENE="wake_scene",EXTRA_WAKE_GAIN="wake_gain",EXTRA_WAKE_LEVELS="wake_levels";
+    private static final String PLAY="io.domc.stillwave.PLAY",RESUME="io.domc.stillwave.RESUME",
+        PAUSE="io.domc.stillwave.PAUSE",STOP="io.domc.stillwave.STOP",CHANNEL="stillwave_playback";
+    private static final int NOTICE=8;
+    private static final long SCENE_MS=4000,SLIDER_MS=160;
+    private final MixProfile profile=new MixProfile();
+    private final SessionTimer timer=new SessionTimer(),wakeTimer=new SessionTimer();
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final LocalBinder binder=new LocalBinder();
+    private final Runnable tick=this::tick;
+    private MixerEngine engine;
+    private MediaSession media;
+    private AudioManager audio;
+    private AudioFocusRequest focus;
+    private NotificationManager notices;
+    private PowerManager.WakeLock cpu;
+    private boolean playing,loading,engaged,foreground,focusHeld,waking;
+    private float wakeTarget=.55f;
+    private final PlayGate gate=new PlayGate();
+    private long resumedAt;
+    private int lastPart=-1;
+    private final Runnable loadTimeout=()->{if(loading)fail("Не удалось подготовить записи вовремя.");};
+    private String lastPhase="off",error="";
+    private String startupLease;
+    private final BroadcastReceiver unplug=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){
+            if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())&&(playing||loading||gate.pending()))pause();
+        }
+    };
+    public final class LocalBinder extends Binder { public PlaybackService getService(){return PlaybackService.this;} }
+    public static final class State {
+        public final String scene,phase,error;
+        public final boolean playing,loading,adaptive,pomodoro,waking;
+        public final float[] levels,baseLevels;
+        public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs;
+        public final int workMinutes,breakMinutes;
+        State(PlaybackService s,long n){
+            scene=s.profile.scene; phase=s.timer.phase(n);error=s.error;playing=s.playing;loading=s.loading||s.gate.pending();
+            adaptive=s.profile.adaptive;pomodoro=s.timer.isPomodoro();levels=s.profile.levels(hour());baseLevels=s.profile.baseLevels();
+            sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
+            workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
+            waking=s.waking;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
+        }
+    }
+    public State snapshot(){return new State(this,now());}
+    private static long now(){return SystemClock.elapsedRealtime();}
+    private static int hour(){return LocalTime.now().getHour();}
+    @Override public IBinder onBind(Intent intent){return binder;}
+    @Override public void onCreate(){
+        super.onCreate();
+        engine=new MixerEngine(this,key->fail("Не удалось воспроизвести запись: "+key));
+        audio=getSystemService(AudioManager.class);notices=getSystemService(NotificationManager.class);
+        cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
+        cpu.setReferenceCounted(false);
+        focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener(change->{
+                if(change<0 && (playing||loading))pause(); // Never resume on GAIN without a user action.
+            },main).build();
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"Воспроизведение",NotificationManager.IMPORTANCE_LOW);
+        channel.setSound(null,null);channel.enableVibration(false);notices.createNotificationChannel(channel);
+        media=new MediaSession(this,"Stillwave");
+        media.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        media.setPlaybackToLocal(MixerEngine.ATTRIBUTES);
+        media.setSessionActivity(openApp());
+        media.setCallback(new MediaSession.Callback(){
+            @Override public void onPlay(){if(engaged)play();}
+            @Override public void onPause(){pause();}
+            @Override public void onStop(){stopPlayback();}
+            @Override public void onCustomAction(String action,Bundle extras){if(STOP.equals(action))stopPlayback();}
+        },main);
+        updateMedia();
+        IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(unplug,filter);
+    }
+    public void selectScene(String id){
+        if(profile.scene.equals(id))return;
+        if(profile.select(id,true)){error="";retarget(SCENE_MS);publish();}
+    }
+    public void applyMix(String scene,float[] levels){
+        if(!profile.apply(scene,levels)){error="Не удалось загрузить микс: неверные уровни.";return;}
+        error="";retarget(SCENE_MS);publish();
+    }
+    public void setLevel(int index,float level01){
+        if(profile.set(index,level01)){
+            error="";engine.layer(index,level01,now(),playing?SLIDER_MS:0);wakeTick();
+        }
+    }
+    public void setAdaptive(boolean enabled){
+        if(profile.adaptive==enabled)return;
+        profile.adaptive=enabled;retarget(SCENE_MS);
+    }
+    private void retarget(long duration){
+        int h=hour();lastPart=MixProfile.daypart(h);
+        engine.mix(profile.levels(h),now(),playing?duration:0);wakeTick();
+    }
+    public void setSleepTimer(int minutes){timer.sleep(minutes,now());lastPhase="off";wakeTick();}
+    public void setPomodoro(int workMinutes,int breakMinutes){
+        timer.pomodoro(workMinutes,breakMinutes,now());lastPhase=timer.phase(now());
+        if(timer.isPomodoro()){profile.select("focus",false);retarget(SCENE_MS);publish();}
+        else wakeTick();
+    }
+    public void clearTimers(){timer.clear(now());lastPhase="off";wakeTick();}
+    /** User or active media-session play; the service is promoted *before* requesting Android 15 audio focus. */
+    public void play(){
+        if(playing||loading)return;
+        long request=gate.request();if(request==0)return;
+        try{
+            startForegroundService(new Intent(this,PlaybackService.class).setAction(PLAY)
+                .putExtra("request",request));
+        }catch(IllegalStateException|SecurityException e){gate.failed(request);fail("Android не разрешил фоновое воспроизведение.");}
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        String action=intent==null?null:intent.getAction();
+        if(PLAY.equals(action)||RESUME.equals(action)||ACTION_WAKE.equals(action)){
+            if(ACTION_WAKE.equals(action)){
+                String incoming=intent.getStringExtra(WakeStartLease.EXTRA);
+                if(startupLease!=null&&!startupLease.equals(incoming))releaseStartupLease();
+                startupLease=incoming;
+            }
+            // Every get/startForegroundService delivery gets an immediate foreground response, even if stale.
+            boolean accepted=PLAY.equals(action)&&gate.deliver(intent.getLongExtra("request",-1));
+            try{
+                promote();
+                if(ACTION_WAKE.equals(action))beginWake(intent);
+                else if(accepted)beginPlaying();
+                else if(RESUME.equals(action)&&engaged)beginPlaying();
+                else settleStalePlay(startId);
+            }catch(RuntimeException e){fail("Android не разрешил начать воспроизведение.");}
+        }else if(PAUSE.equals(action))pause();
+        else if(STOP.equals(action))stopPlayback();
+        else if(!engaged)stopSelfResult(startId);
+        return START_NOT_STICKY;
+    }
+    private void beginWake(Intent i){
+        String name=i.getStringExtra(EXTRA_WAKE_SCENE);
+        if(name==null)name="nature";
+        float goal=i.getFloatExtra(EXTRA_WAKE_GAIN,.55f);
+        float[] custom=i.getFloatArrayExtra(EXTRA_WAKE_LEVELS);
+        MixProfile candidate=new MixProfile();
+        boolean valid=custom==null?candidate.select(name,true):candidate.apply(name,custom);
+        if(!valid||!(goal>0 && goal<=1)||!engine.audible(candidate.levels(hour()))){
+            if(!playing&&!loading)fail("Будильник: в выбранном миксе нет доступного звука.");
+            else if(playing)releaseStartupLease();
+            return;
+        }
+        gate.invalidate();
+        if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
+        if(playing){engine.pause();playing=false;main.removeCallbacks(tick);}
+        if(custom==null)profile.usePreset(name,true);else profile.apply(name,custom);
+        timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
+        waking=true;wakeTarget=goal;lastPhase="off";
+        beginPlaying();
+    }
+    private void beginPlaying(){
+        if(playing||loading){publish();return;}
+        if(!engine.hasAssets()){fail("В сборке нет звуковых записей.");return;}
+        float[] targets=profile.levels(hour());boolean requested=false;
+        for(float t:targets)if(t>0){requested=true;break;}
+        if(requested&&!engine.audible(targets)){fail("В этом миксе нет доступных записей.");return;}
+        try{
+            if(!focusHeld){
+                if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
+                    fail("Звук сейчас занят другим приложением.");return;
+                }
+                focusHeld=true;
+            }
+            loading=true;engaged=true;error="";media.setActive(true);publish();
+            main.removeCallbacks(loadTimeout);main.postDelayed(loadTimeout,15000);
+            engine.open(this::readyToPlay);
+        }catch(IOException|RuntimeException e){fail("Не удалось открыть встроенные звуки.");}
+    }
+    private void readyToPlay(){
+        if(!loading)return;
+        main.removeCallbacks(loadTimeout);loading=false;
+        try{
+            long n=now();reconcilePhase(n);
+            int h=hour();float[] targets=profile.levels(h);
+            resumedAt=n;lastPart=MixProfile.daypart(h);
+            engine.mix(targets,n,0);playing=true;
+            if(!cpu.isHeld())cpu.acquire();
+            releaseStartupLease(); // transfer CPU ownership without an uncovered interval
+            timer.resume(n);if(waking)wakeTimer.resume(n);
+            publish();tick();
+        }catch(RuntimeException e){fail("Не удалось начать воспроизведение.");}
+    }
+    public void pause(){
+        gate.invalidate();
+        if(!playing&&!loading)return;
+        if(loading){loading=false;engine.release();main.removeCallbacks(loadTimeout);}
+        long n=now();playing=false;timer.pause(n);wakeTimer.pause(n);reconcilePhase(n);
+        main.removeCallbacks(tick);engine.pause();releaseSystem();publish();
+        stopForeground(STOP_FOREGROUND_DETACH);foreground=false;
+    }
+    public void stopPlayback(){
+        gate.invalidate();main.removeCallbacks(tick);
+        main.removeCallbacks(loadTimeout);loading=false;playing=false;engaged=false;waking=false;lastPhase="off";error="";
+        engine.release();timer.stop();wakeTimer.stop();profile.clearManual();releaseSystem();
+        media.setActive(false);updateMedia();
+        stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;notices.cancel(NOTICE);if(!gate.inFlight())stopSelf();
+    }
+    private void settleStalePlay(int startId){
+        if(gate.inFlight())return; // newer requested FGS is about to be delivered
+        if(playing||loading){publish();return;}
+        if(engaged){publish();stopForeground(STOP_FOREGROUND_DETACH);foreground=false;}
+        else {stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelfResult(startId);}
+    }
+    private void releaseSystem(){
+        releaseStartupLease();
+        if(cpu.isHeld())cpu.release();
+        if(focusHeld){audio.abandonAudioFocusRequest(focus);focusHeld=false;}
+    }
+    private void releaseStartupLease(){WakeStartLease.release(startupLease);startupLease=null;}
+    private void fail(String message){
+        stopPlayback();error=message;
+    }
+    private void wakeTick(){if(playing){main.removeCallbacks(tick);main.post(tick);}}
+    private boolean reconcilePhase(long n){
+        String next=timer.sceneIfPhaseChanged(lastPhase,n);
+        lastPhase=timer.phase(n);
+        if(next==null)return false;
+        profile.select(next,false);return true;
+    }
+    private void tick(){
+        main.removeCallbacks(tick);if(!playing)return;
+        long n=now();
+        if(timer.expired(n)||(waking&&wakeTimer.expired(n))){stopPlayback();return;}
+        int h=hour();int part=MixProfile.daypart(h);
+        boolean phaseChange=reconcilePhase(n);
+        if(phaseChange || (part!=lastPart&&profile.adaptive)){
+            engine.mix(profile.levels(h),n,SCENE_MS);publish();
+        }
+        lastPart=part;
+        float attack=Math.min(1f,(n-resumedAt)/200f);
+        long wakeLeft=wakeTimer.sleepLeft(n);
+        float wakeGain=waking?SessionTimer.wakeGain(wakeLeft,wakeTarget):1;
+        try{engine.render(n,attack*timer.sleepGain(n)*wakeGain);}
+        catch(IllegalStateException e){fail("Воспроизведение прервано. Нажмите Play для повтора.");return;}
+        long sleep=timer.sleepLeft(n);
+        long delay=engine.moving(n)||attack<1||(sleep>0 && sleep<=4000)
+            ||(waking&&(wakeLeft>540000 || wakeLeft<=4000))?35:1000;
+        if(sleep>0)delay=Math.min(delay,sleep>4000?sleep-4000:sleep);
+        if(waking)delay=Math.min(delay,wakeLeft>4000?wakeLeft-4000:wakeLeft);
+        if(timer.isPomodoro())delay=Math.min(delay,timer.phaseLeft(n));
+        main.postDelayed(tick,Math.max(1,delay));
+    }
+    private PendingIntent openApp(){
+        Intent i=new Intent().setClassName(this,getPackageName()+".MainActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(this,40,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+    private PendingIntent command(String action,int request){
+        Intent i=new Intent(this,PlaybackService.class).setAction(action);
+        int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+        return RESUME.equals(action)?PendingIntent.getForegroundService(this,request,i,flags)
+            :PendingIntent.getService(this,request,i,flags);
+    }
+    private String title(){
+        if(waking)return "Мягкое пробуждение";
+        switch(profile.scene){case "focus":return "Фокус";case "relax":return "Отдых";
+            case "sleep":return "Сон";case "nature":return "Природа";default:return profile.scene;}
+    }
+    private Notification notification(){
+        Notification.Builder b=new Notification.Builder(this,CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title()).setContentText("Stillwave")
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setShowWhen(false)
+            .setOngoing(playing||loading).setContentIntent(openApp()).setDeleteIntent(command(STOP,43))
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setStyle(new Notification.MediaStyle().setMediaSession(media.getSessionToken()).setShowActionsInCompactView(0,1));
+        boolean active=playing||loading;
+        b.addAction(active?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,
+            active?"Пауза":"Продолжить",command(active?PAUSE:RESUME,active?41:42));
+        b.addAction(android.R.drawable.ic_menu_close_clear_cancel,"Стоп",command(STOP,43));
+        if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return b.build();
+    }
+    private void updateMedia(){
+        long actions=PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP;
+        PlaybackState.Builder b=new PlaybackState.Builder().setActions(actions)
+            .setState(playing?PlaybackState.STATE_PLAYING:loading?PlaybackState.STATE_BUFFERING:engaged?PlaybackState.STATE_PAUSED:PlaybackState.STATE_STOPPED,
+                PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1f:0f);
+        // Android 13+ derives controls from the playback state, not Notification.Builder actions.
+        if(engaged)b.addCustomAction(STOP,"Стоп",android.R.drawable.ic_menu_close_clear_cancel);
+        media.setPlaybackState(b.build());media.setMetadata(new MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE,title()).putString(MediaMetadata.METADATA_KEY_ARTIST,"Stillwave").build());
+    }
+    private void promote(){
+        Notification n=notification();
+        if(Build.VERSION.SDK_INT>=29)startForeground(NOTICE,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        else startForeground(NOTICE,n);
+        foreground=true;
+    }
+    private void publish(){updateMedia();if(foreground||engaged)notices.notify(NOTICE,notification());}
+    @Override public void onDestroy(){
+        main.removeCallbacks(loadTimeout);main.removeCallbacks(tick);unregisterReceiver(unplug);engine.release();releaseSystem();
+        media.release();stopForeground(STOP_FOREGROUND_REMOVE);notices.cancel(NOTICE);super.onDestroy();
+    }
+}
