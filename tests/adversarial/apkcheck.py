@@ -1,9 +1,11 @@
 from pathlib import Path
-import numpy as np,zipfile,subprocess,re,hashlib,sys,json,os
+import numpy as np,zipfile,subprocess,re,hashlib,sys,json,os,tempfile
 apk=Path(sys.argv[1]);bt=os.getenv('STILLWAVE_BT',os.path.join(os.getenv('ANDROID_HOME','/tmp/stillwave-android/sdk'),'build-tools','35.0.0'))+'/'
 def run(*a,**kw):return subprocess.check_output(list(a),**kw)
 mani=run(bt+'aapt','dump','badging',apk).decode()
-assert "name='io.domc.stillwave.beta' versionCode='3' versionName='1.2.0'" in mani
+expected_code=sys.argv[3] if len(sys.argv)>3 else '4'
+expected_name=sys.argv[4] if len(sys.argv)>4 else '1.3.0'
+assert f"name='io.domc.stillwave.beta' versionCode='{expected_code}' versionName='{expected_name}'" in mani
 perms=set(re.findall(r"^uses-permission: name='([^']+)'",mani,re.M));assert perms=={'android.permission.'+s for s in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','SCHEDULE_EXACT_ALARM','WAKE_LOCK']}
 assert "launchable-activity: name='io.domc.stillwave.MainActivity'" in mani
 tree=run(bt+'aapt','dump','xmltree',apk,'AndroidManifest.xml').decode()
@@ -13,7 +15,8 @@ for manifest in ["docs/music/music-manifest.json","docs/expansion-manifest.json"
   expected.update(e["sha256"] for e in json.loads((root/manifest).read_text()))
 assert len(expected)==16
 with zipfile.ZipFile(apk) as z:
-  dex=Path(__file__).parent/'testclasses.dex';dex.write_bytes(z.read('classes.dex'));classes=run(bt+'dexdump',dex).decode('utf-8','replace')
+  with tempfile.TemporaryDirectory(prefix='stillwave-apkcheck-') as tmp:
+    dex=Path(tmp)/'testclasses.dex';dex.write_bytes(z.read('classes.dex'));classes=run(bt+'dexdump',dex).decode('utf-8','replace')
   for name in ['MainActivity','PlaybackService','WakeAlarmReceiver']:
     assert f'"io.domc.stillwave.{name}"' in tree and f"'Lio/domc/stillwave/{name};'" in classes
   oggs=[f for f in z.infolist() if f.filename.endswith('.ogg')];assert len(oggs)==16
