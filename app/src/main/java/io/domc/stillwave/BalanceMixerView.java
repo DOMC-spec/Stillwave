@@ -39,6 +39,7 @@ final class BalanceMixerView extends LinearLayout {
     private final int surface, raised, text, muted, primary, secondary, track, marked;
     private long revision=Long.MIN_VALUE;
     private String previousSummary;
+    private int previousX=-1,previousY=-1;
 
     BalanceMixerView(Context context, Listener listener){
         super(context);
@@ -127,8 +128,8 @@ final class BalanceMixerView extends LinearLayout {
             ySlider.setContentDescription("Громкость: "+musicName);
             pad.setContentDescription("Поле баланса. "+balance+". "+melody+
                     ". Используйте стрелки или кнопку «Настроить по осям».");
-            pad.invalidate();
         }
+        if(previousX!=axes.x()||previousY!=axes.y()){previousX=axes.x();previousY=axes.y();pad.invalidate();}
         if(xSlider.getProgress()!=axes.x())xSlider.setProgress(axes.x());
         if(ySlider.getProgress()!=axes.y())ySlider.setProgress(axes.y());
     }
