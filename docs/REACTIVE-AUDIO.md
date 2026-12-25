@@ -1,0 +1,12 @@
+# What Stillwave 1.4’s immersion meter measures
+
+**Two live score lanes:** the worker measures *only the stereo samples actually accepted* by the native nonblocking write. A pending buffer, a short write’s unaccepted tail, and a zero/failed write cannot drive the view. Each accepted slice yields RMS, peak, a 220 Hz one-pole low band and a complementary 1.8 kHz high band. Both channels contribute to energy even when their phases differ. Latest accepted time uses the service’s monotonic elapsedRealtime clock, including after device suspend. A sustained lack of accepted audio decays to zero by 420 ms. A mute invalidates queued readings immediately; resuming requires new accepted samples.
+
+**16 existing Ogg lanes:** no extra decoder at runtime. A compact, offline table supplies RMS, the same two coarse bands and peak from each 125 ms of the packaged file. The view interpolates from the last remembered seek position plus elapsed time since the recording actually started, wrapping at its measured duration. This is an **estimated phase**, not a synchronised recording of the speaker signal. A decoder still preparing/seeking contributes nothing. Per-track gain is the last successful native volume setting, including the 120 ms recording attack, mixer level and app master. If service render ticks stop arriving, the estimate expires rather than simulating playback forever.
+
+The service-looper read scans at most 18 active slots. It does not poll MediaPlayer, take a writer lock, decode audio, use a microphone, request a capture permission, or create a second output device. Energy from multiple layers is combined by root-sum-square; peaks are a conservative sum, not a reconstruction of the mixed waveform. Fixed display sensitivities and a 0–1 cap make the low-level mix visible. These figures do not represent final system volume, focus ducking, speaker response or sounds in other apps.
+
+## Reproduce
+
+- `bash tools/test-audio-visual-signal.sh`: test actual accepted partial writes and zero writes, spectra, gain/mute/stop, monotonic clock differences, and all 16 recording tables vs independent measurements of decoded windows, including seek/resume and loop behavior. Host only; no physical sound capture.
+- `python3 tools/make_recorded_envelopes.py --check`: verify every byte of the generated table against the 16 included Oggs (FFmpeg/ffprobe, NumPy, SciPy). Without `--check`, regenerate the table. No network, external music or generated replacement audio. Building/installing the APK does not require these Python tools.

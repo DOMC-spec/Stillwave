@@ -10,6 +10,7 @@ source('android.content','Context','public android.content.res.Resources getReso
 source('android.content.res','Resources','public int getIdentifier(String s,String k,String p){return s.hashCode()|1;} public AssetFileDescriptor openRawResourceFd(int id){return new AssetFileDescriptor();}')
 p=out/'android/content/res/AssetFileDescriptor.java'
 p.write_text('package android.content.res; public class AssetFileDescriptor implements java.io.Closeable {public java.io.FileDescriptor getFileDescriptor(){return null;}public long getStartOffset(){return 0;}public long getLength(){return 100;}public void close(){}}')
+source('android.os','SystemClock','public static long time;public static long elapsedRealtime(){return time;}')
 source('android.os','Looper','public static Looper getMainLooper(){return null;}')
 source('android.os','Handler','''public Handler(Looper l){}static java.util.Set<Runnable> timers=new java.util.LinkedHashSet<>();
 public void post(Runnable r){r.run();}public void postDelayed(Runnable r,long ms){timers.add(r);}
@@ -26,4 +27,9 @@ public void seekTo(long t,int mode){requested=(int)t;}public int getCurrentPosit
 public void setVolume(float l,float r){volume=l;}public void start(){playing=true;}public void release(){playing=false;released=true;}''')
 f=out/'io/domc/stillwave/AndroidScoreOutput.java';f.parent.mkdir(parents=True,exist_ok=True)
 f.write_text('''package io.domc.stillwave; final class AndroidScoreOutput implements MusicStream.Sink {
-public void start(){}public void pause(){}public void close(){}public void gain(float v){}public int write(short[] p,int o,int n){return 0;}}''')
+// Backpressured by default. Signal tests can permit a finite burst of native writes.
+static volatile int budget;static int opens;AndroidScoreOutput(){opens++;}
+static volatile java.util.concurrent.CountDownLatch drained;
+public void start(){}public void pause(){}public void close(){}public void gain(float v){}
+public int write(short[] p,int o,int n){if(budget>0){budget--;return n;}
+if(drained!=null)drained.countDown();return 0;}}''')

@@ -6,6 +6,7 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.io.IOException;
 
@@ -23,6 +24,13 @@ final class MixerEngine {
     private final Handler main=new Handler(Looper.getMainLooper());
     private String scene="sleep";
     private boolean deepSleep=true;
+    // Keep each scene's activity target even if its score has not needed a sink yet.
+    private final float[] rhythms={0,.75f},bpms={108,108};
+    private final boolean[] lofis={false,false};
+    private final RecordedEnvelope[] envelopes=new RecordedEnvelope[players.length];
+    private final float[] recordingGain=new float[players.length];
+    private final AudioVisualSignal.Mix signalMix=new AudioVisualSignal.Mix();
+    private long renderedAt;
     private final boolean[] started=new boolean[players.length];
     final boolean[] available=new boolean[players.length];
     private final int[] ids=new int[players.length];
@@ -44,12 +52,24 @@ final class MixerEngine {
             if(resource==null){available[i]=true;continue;}
             ids[i]=context.getResources().getIdentifier(resource,"raw",context.getPackageName());
             available[i]=ids[i]!=0;
+            if(available[i])envelopes[i]=RecordedEnvelopeData.forName(resource);
         }
     }
     private static boolean live(int i){return i==MixProfile.SLEEP_MUSIC||i==MixProfile.WAKE_MUSIC;}
     void scene(String id){
         scene=id;
-        for(MusicStream score:scores)if(score!=null)score.scene(id,deepSleep);
+        for(MusicStream score:scores)if(score!=null)configureScore(score);
+    }
+    private int activityScene(){return "focus".equals(scene)?0:"walk".equals(scene)?1:-1;}
+    private void configureScore(MusicStream score){
+        score.scene(scene,deepSleep);
+        int k=activityScene();if(k>=0)score.activity(rhythms[k],lofis[k],bpms[k]);
+    }
+    void activity(float rhythm,boolean lofi,float bpm){
+        int k=activityScene();if(k<0)return;
+        if(!Float.isFinite(rhythm)||!Float.isFinite(bpm))return;
+        rhythms[k]=Math.max(0,Math.min(1,rhythm));lofis[k]=lofi;bpms[k]=Math.max(55,Math.min(160,bpm));
+        for(MusicStream score:scores)if(score!=null)score.activity(rhythms[k],lofi,bpms[k]);
     }
     void deepSleep(boolean enabled){
         deepSleep=enabled;
@@ -114,7 +134,7 @@ final class MixerEngine {
     }
     private void discardRecording(int i,boolean remember){
         MediaPlayer p=players[i];if(p==null)return;
-        players[i]=null;cancelTimeout(i);
+        players[i]=null;recordingGain[i]=0;cancelTimeout(i);
         try{
             if(remember&&decoded[i]&&started[i])position[i]=p.getCurrentPosition();
         }catch(IllegalStateException ignored){/* disappearing routes may no longer expose a cursor */}
@@ -139,7 +159,7 @@ final class MixerEngine {
         return false;
     }
     void render(long now,float master){
-        active=true;
+        active=true;renderedAt=now;
         float[] raw=ramp.at(now);
         // A fixed gain calibrated to source peaks keeps different faders truly independent.
         float gain=MixProfile.TRACK_GAIN*Math.min(1,Math.max(0,master));
@@ -153,7 +173,7 @@ final class MixerEngine {
             MediaPlayer p=players[i];
             if(!started[i]){p.setVolume(0,0);p.start();started[i]=true;onset[i]=now;}
             float actual=v*Math.min(1f,(float)(now-onset[i])/RECORDING_ATTACK_MS);
-            p.setVolume(actual,actual);
+            p.setVolume(actual,actual);recordingGain[i]=actual;
         }
     }
     private void renderScore(int i,float v){
@@ -163,11 +183,28 @@ final class MixerEngine {
                 if(request!=generation)return; // late error from a stopped session
                 scores[i]=null;
                 if(started[i])failure.failed(MixProfile.KEYS[i]);
-            }));
-            scores[i].scene(scene,deepSleep);
+            }),SystemClock::elapsedRealtime);
+            configureScore(scores[i]);
         }
         started[i]=v>0;
         if(scores[i]!=null)scores[i].gain(v);
+    }
+    /** Called on the service/UI looper. Fixed-size scan, no device queries, audio locks or FFT.
+     * A running recording does not publish PCM; map its estimated local phase to a measured
+     * envelope, weighted by the last successful native setVolume (including the onset ramp). */
+    AudioVisualSignal.Frame visualSignal(long now){
+        if(!active)return AudioVisualSignal.SILENT;
+        signalMix.clear();
+        // The service normally renders at least once/second even for a steady recording mix.
+        long age=Math.max(0,now-renderedAt);
+        float fresh=age<=1450?1:age>=2200?0:(2200-age)/750f;
+        for(int i=0;i<players.length;i++){
+            if(!started[i])continue;
+            if(scores[i]!=null)scores[i].addSignal(signalMix,now);
+            else if(fresh>0&&envelopes[i]!=null&&recordingGain[i]>0)
+                envelopes[i].addTo(signalMix,position[i]+Math.max(0,now-onset[i]),recordingGain[i]*fresh);
+        }
+        return signalMix.frame();
     }
     void pause(){
         active=false;
