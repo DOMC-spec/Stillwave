@@ -229,6 +229,23 @@ public final class PlaybackService extends Service {
         engine.layer(MixProfile.SLEEP_MUSIC,levels[MixProfile.SLEEP_MUSIC],at,duration);
         engine.layer(MixProfile.WAKE_MUSIC,levels[MixProfile.WAKE_MUSIC],at,duration);wakeTick();
     }
+    /** Scene-aware XY: edit both axes as a single main-looper action, never starts transport. */
+    public void setContextBalance(float x,float y){
+        if(waking||!MixProfile.valid(x)||!MixProfile.valid(y))return;
+        int h=hour();float[] before=profile.levels(h);
+        boolean active=inWalk()||inFocus();
+        boolean envChanged=!active&&profile.setEnvironmentBalance(x,h);
+        boolean musicChanged=Math.abs(y-before[MixProfile.SLEEP_MUSIC])>=.0001f;
+        if(musicChanged)profile.set(MixProfile.SLEEP_MUSIC,y);
+        if(active&&Math.abs(x-rhythm())>=.0001f)setRhythm(x);
+        if(!envChanged&&!musicChanged)return;
+        error="";long n=now(),duration=playing?SLIDER_MS:0;
+        float[] levels=profile.levels(h);
+        if(envChanged)for(int i=0;i<levels.length;i++)
+            if(MixProfile.environmentLayer(i)&&levels[i]!=before[i])engine.layer(i,levels[i],n,duration);
+        if(musicChanged)engine.layer(MixProfile.SLEEP_MUSIC,y,n,duration);
+        wakeTick();
+    }
     public void setAdaptive(boolean enabled){
         if(profile.adaptive==enabled)return;
         profile.adaptive=enabled;retarget(SCENE_MS);

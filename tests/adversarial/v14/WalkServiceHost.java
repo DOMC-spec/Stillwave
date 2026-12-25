@@ -70,7 +70,10 @@ public final class WalkServiceHost {
                 .putExtra(PlaybackService.EXTRA_WAKE_SCENE,"focus").putExtra(PlaybackService.EXTRA_WAKE_MUSIC,.4f);
         s.onStartCommand(alarm,0,3);ok(sensor.listener==null,"wake prep leaked step sensor");
         MixerEngine.instance.prepare();ok(s.snapshot().waking&&s.snapshot().playing&&!s.snapshot().lofi,"wake inherited active style");
-        near(MixerEngine.instance.rhythm,0);s.selectScene("walk");
+        near(MixerEngine.instance.rhythm,0);
+        float[] beforeAlarmPad=s.snapshot().baseLevels;s.setContextBalance(.9f,.93f);
+        ok(Arrays.equals(beforeAlarmPad,s.snapshot().baseLevels),"new context pad modified alarm levels");
+        s.selectScene("walk");
         ok(!"walk".equals(MixerEngine.instance.scene)&&sensor.listener==null,"manual scene edit activated walking in alarm");
         near(MixerEngine.instance.rhythm,0);s.stopPlayback();ServiceHost.play(s);ok(sensor.listener!=null,"stop did not end wake");
         s.stopPlayback();ok(sensor.listener==null,"stop leaked sensor");
