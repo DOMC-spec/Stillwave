@@ -17,7 +17,9 @@ public final class WalkServiceHost {
         near(t.rhythm,0);near(t.walkBpm,108);near(t.effectiveBpm,108);
         ok(s.visualSignal()==AudioVisualSignal.SILENT,"idle service exposed a stale frame");
         float[] faders=t.baseLevels;
-        s.setRhythm(.37f);s.setLofi(true);s.setRhythm(Float.NaN);s.setRhythm(1.01f);
+        s.setRhythm(.37f);s.setLofi(true);
+        near(MixerEngine.instance.rhythm,.37f);ok(MixerEngine.instance.lofi,"initial Focus style not forwarded");
+        s.setRhythm(Float.NaN);s.setRhythm(1.01f);
         near(s.snapshot().rhythm,.37f);ok(Arrays.equals(faders,s.snapshot().baseLevels),"rhythm changed levels");
         s.selectScene("walk");near(s.snapshot().rhythm,.75f);ok(!s.snapshot().lofi,"lofi leaked across profiles");
         s.setRhythm(.26f);s.setWalkBpm(125.5f);s.setWalkBpm(Float.NaN);s.setWalkBpm(999);
@@ -27,6 +29,10 @@ public final class WalkServiceHost {
         s.selectScene("focus");near(s.snapshot().rhythm,.37f);ok(s.snapshot().lofi,"lost focus style");
         ok(!s.snapshot().playing&&!s.snapshot().loading&&((Context)s).queued==null,"setting started playback");
         s.onDestroy();s=new PlaybackService();s.onCreate();near(s.snapshot().rhythm,.37f);
+        near(MixerEngine.instance.rhythm,.37f);ok(MixerEngine.instance.lofi,"cold saved Focus style not forwarded");
+        s.setRhythm(.26f);s.setLofi(false);s.selectScene("walk");
+        near(MixerEngine.instance.rhythm,.26f);ok(!MixerEngine.instance.lofi,"identical scene settings never forwarded");
+        s.selectScene("focus");s.setLofi(true);
         s.selectScene("walk");near(s.snapshot().rhythm,.26f);near(s.snapshot().effectiveBpm,125.5f);
         s.getSharedPreferences("playback_audio_v1",0).d.put("walk_rhythm","wrong type");
         s.getSharedPreferences("playback_audio_v1",0).d.put("focus_lofi",3f);
