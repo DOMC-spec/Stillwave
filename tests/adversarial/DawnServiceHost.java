@@ -21,6 +21,9 @@ public class DawnServiceHost {
     ok(Math.abs(MixerEngine.instance.master-half)<.001f,"main dropped or jumped");
     send(s,dawn);send(s,finalWake);ok(s.snapshot().mixRevision==rev,"service replay");
     ServiceHost.advance(s,60001);ServiceHost.near(MixerEngine.instance.master,.55f,"final never reached target");
+    s.pause();long frozen=s.snapshot().wakeRemainingMs;ServiceHost.advance(s,45000);
+    ok(!s.snapshot().playing&&s.snapshot().wakeRemainingMs==frozen,"final auto-resumed after pause");ServiceHost.play(s);
+    ok(s.snapshot().waking&&!s.snapshot().dawning,"explicit Resume lost final");
     s.stopPlayback();pre(s);s.pause();ok(WakeFixtures.stage(s,false,-1)==null&&!s.snapshot().playing,"dawn pause replay");
     pre(s);AlarmScheduler.cancel(s);ServiceHost.advance(s,1001);ok(!s.snapshot().playing,"cancel leaked prelude");
     pre(s);s.setMasterVolume(0);ok(!s.snapshot().playing&&WakeFixtures.stage(s,false,-1)==null,"mute left hidden ritual");
