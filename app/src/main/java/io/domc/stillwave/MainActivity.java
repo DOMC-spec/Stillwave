@@ -265,9 +265,10 @@ public final class MainActivity extends Activity {
             if(s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
             balanceMixer.setEditingEnabled(s!=null);
         }
-        long alarm=nextAlarm();text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+". Проверь системное разрешение перед сном.":"Нет предстоящего будильника");
+        long alarm=nextAlarm();boolean mutedMaster=s!=null&&s.masterVolume==0f;
+        text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):"Нет предстоящего будильника");
         if(timerLabel!=null)text(timerLabel,timer);
-        if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
+        if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm)+(mutedMaster?" (без звука)":"");if(mutedMaster&&playing)st+=(st.isEmpty()?"":"  ·  ")+"Общая громкость 0%";text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(errorText!=null){String error=s==null?"":s.error;errorText.setVisibility(error==null||error.isEmpty()?View.GONE:View.VISIBLE);if(error!=null&&!error.isEmpty())text(errorText,error);}
     }
     private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
@@ -298,7 +299,7 @@ public final class MainActivity extends Activity {
         LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
         gap(f,8);TextView target=tx("",15,color(R.color.sw_on_surface),true);add(f,target);SeekBar gain=new MaterialSlider(this,color(R.color.sw_primary));gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
         gap(f,8);TextView musicLabel=tx("",15,color(R.color.sw_on_surface),true);add(f,musicLabel);
-        SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость музыки пробуждения");music.setMinimumHeight(d(48));music.setMax(100);
+        SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость музыки пробуждения");music.setMax(100);
         music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Музыка пробуждения: "+music.getProgress()+"%");
         music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Музыка пробуждения: выкл.":"Музыка пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
         final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
@@ -365,9 +366,9 @@ public final class MainActivity extends Activity {
         concurrent.setChecked(state!=null&&state.sharedAudio);master.setProgress(state==null?100:Math.round(state.masterVolume*100));
         updateMasterText(masterLabel,masterHint,master.getProgress());
         if(state==null)text(masterHint,"Проигрыватель ещё подключается. Открой настройки ещё раз.");
-        concurrent.setOnCheckedChangeListener((v,on)->{if(service!=null){service.setSharedAudio(on);String error=service.snapshot().error;if(error!=null&&!error.isEmpty())toast(error);refresh();}});
+        concurrent.setOnCheckedChangeListener((v,on)->{if(service!=null){service.setSharedAudio(on);PlaybackService.State current=service.snapshot();if(concurrent.isChecked()!=current.sharedAudio)concurrent.setChecked(current.sharedAudio);if(current.error!=null&&!current.error.isEmpty())toast(current.error);refresh();}else{concurrent.setEnabled(false);master.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}});
         master.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&service!=null){service.setMasterVolume(progress/100f);updateMasterText(masterLabel,masterHint,progress);refresh();}}
+            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&service!=null){service.setMasterVolume(progress/100f);updateMasterText(masterLabel,masterHint,progress);refresh();}else if(user){master.setEnabled(false);concurrent.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}}
             public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
         });
         AlertDialog settings=dialog("Настройки").setView(scrollForm(form)).setNeutralButton("О приложении",(a,i)->showAbout()).setPositiveButton("Готово",null).create();
