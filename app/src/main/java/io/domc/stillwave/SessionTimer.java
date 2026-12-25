@@ -22,6 +22,7 @@ final class SessionTimer {
         work=Math.max(1,Math.min(120,workMin));rest=Math.max(1,Math.min(60,restMin));
         mode=POMODORO;resetClock(now);
     }
+    boolean armed(){return mode!=NONE;}
     boolean isPomodoro(){return mode==POMODORO;}
     int workMinutes(){return work;} int breakMinutes(){return rest;}
     long sleepLeft(long now){return mode==SLEEP?Math.max(0,sleepLength-elapsed(now)):0;}

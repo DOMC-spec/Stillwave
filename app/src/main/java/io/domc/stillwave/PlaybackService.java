@@ -38,6 +38,16 @@ public final class PlaybackService extends Service {
     private float focusRhythm,walkRhythm,walkBpm,effectiveBpm;
     private boolean focusLofi,walkLofi,walkSync;
     private WalkSteps steps;
+    private AmbientLight light;
+    private final ScenarioTimeline scenario=new ScenarioTimeline();
+    private boolean smartAuto,autoMovement,autoLight,nightHold;
+    private int bedtimeMinute=1380,wakeMinute=420;
+    private long motionUntil=-1;
+    private AutoGuide.Choice choice;
+    private String autoReason="Авто выключен. Сцену выбираешь ты.";
+    private long programLaneNext;
+    private float sentProgramMusic;
+    private boolean focusRhythmPinned,walkRhythmPinned;
     private float sentRhythm=Float.NaN,sentBpm=Float.NaN;
     private boolean sentLofi;
     private boolean deepSleep=true;
@@ -56,7 +66,11 @@ public final class PlaybackService extends Service {
     };
     public final class LocalBinder extends Binder { public PlaybackService getService(){return PlaybackService.this;} }
     public static final class State {
-        public final String scene,phase,error;
+        public final String scene,phase,error,autoReason,scenarioPhase;
+        public final ScenarioPlan scenario;
+        public final long scenarioRemainingMs;
+        public final boolean smartAuto,autoLight,autoMovement,autoLightAvailable;
+        public final int bedtimeMinute,wakeMinute;
         public final boolean playing,loading,adaptive,pomodoro,waking,sharedAudio,deepSleep;
         public final float masterVolume,rhythm,walkBpm,effectiveBpm;
         public final boolean lofi,walkSync,stepAvailable,walking;
@@ -64,6 +78,9 @@ public final class PlaybackService extends Service {
         public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision;
         public final int workMinutes,breakMinutes;
         State(PlaybackService s,long n){
+            scenario=s.scenario.plan();scenarioPhase=s.scenario.phase(n);scenarioRemainingMs=s.scenario.remaining(n);
+            smartAuto=s.smartAuto;autoLight=s.autoLight;autoMovement=s.autoMovement;autoLightAvailable=s.light.available();
+            bedtimeMinute=s.bedtimeMinute;wakeMinute=s.wakeMinute;autoReason=s.autoReason;
             scene=s.profile.scene; phase=s.timer.phase(n);error=s.error;playing=s.playing;loading=s.loading||s.gate.pending();
             adaptive=s.profile.adaptive;pomodoro=s.timer.isPomodoro();levels=s.profile.levels(hour());baseLevels=s.profile.baseLevels();
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
@@ -84,12 +101,18 @@ public final class PlaybackService extends Service {
         audio=getSystemService(AudioManager.class);notices=getSystemService(NotificationManager.class);
         cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
         cpu.setReferenceCounted(false);
-        steps=new WalkSteps(this,main);
+        steps=new WalkSteps(this,main);light=new AmbientLight(this,main);
         prefs=getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE);
         focusRhythm=readNumber("focus_rhythm",0,0,1);walkRhythm=readNumber("walk_rhythm",.75f,0,1);
         focusLofi=readFlag("focus_lofi");walkLofi=readFlag("walk_lofi");
         walkBpm=readNumber("walk_bpm",DEFAULT_BPM,55,160);walkSync=readFlag("walk_sync");
-        soundScene();
+        focusRhythmPinned=prefs.contains("focus_rhythm");walkRhythmPinned=prefs.contains("walk_rhythm");
+        smartAuto=readFlag("smart_auto");autoMovement=readFlag("auto_movement");autoLight=readFlag("auto_light");
+        try{
+            int bed=prefs.getInt("auto_bed",1380),wake=prefs.getInt("auto_wake",420);
+            if(AutoGuide.validSchedule(bed,wake)){bedtimeMinute=bed;wakeMinute=wake;}
+        }catch(ClassCastException bad){/* keep 23:00–07:00 */}
+        evaluateAuto(now());soundScene();
         try{deepSleep=prefs.getBoolean(DEEP_SLEEP,true);}catch(ClassCastException bad){deepSleep=true;}
         engine.deepSleep(deepSleep);
         output=new PlaybackOutput(new PlaybackOutput.Settings(){
@@ -163,11 +186,18 @@ public final class PlaybackService extends Service {
     }
     private boolean inWalk(){return !waking&&"walk".equals(profile.scene);}
     private boolean inFocus(){return !waking&&"focus".equals(profile.scene);}
-    private float rhythm(){return inWalk()?walkRhythm:inFocus()?focusRhythm:0;}
+    private float rhythm(){
+        if(!inFocus()&&!inWalk())return 0;
+        if(inFocus()?focusRhythmPinned:walkRhythmPinned)return inWalk()?walkRhythm:focusRhythm;
+        if(scenario.plan()!=null)return Math.round(100*scenario.plan().rhythm*scenario.scorePresence(now()))/100f;
+        if(autoActive()&&choice!=null)return choice.rhythm;
+        return inWalk()?walkRhythm:focusRhythm;
+    }
     private boolean lofi(){return inWalk()?walkLofi:inFocus()&&focusLofi;}
     public void setRhythm(float value){
-        if(!MixProfile.valid(value)||(!inWalk()&&!inFocus())||value==rhythm())return;
-        if(inWalk())walkRhythm=value;else focusRhythm=value;
+        if(!MixProfile.valid(value)||(!inWalk()&&!inFocus()))return;
+        if(value==rhythm()&&(inWalk()?walkRhythmPinned:focusRhythmPinned))return;
+        if(inWalk()){walkRhythm=value;walkRhythmPinned=true;}else{focusRhythm=value;focusRhythmPinned=true;}
         prefs.edit().putFloat(inWalk()?"walk_rhythm":"focus_rhythm",value).apply();activity();
     }
     public void setLofi(boolean value){
@@ -186,7 +216,9 @@ public final class PlaybackService extends Service {
     }
     private void activity(){
         long n=now();
-        steps.configure(inWalk()&&playing&&walkSync,n);
+        boolean sensorsAllowed=playing&&autoActive()&&daytimeSensors();
+        steps.configure(playing&&inWalk()&&walkSync||sensorsAllowed&&autoMovement,n);
+        light.configure(sensorsAllowed&&autoLight);
         effectiveBpm=inWalk()?steps.tempo(n,walkBpm):DEFAULT_BPM;
         float r=rhythm();boolean l=lofi();
         if(r!=sentRhythm||l!=sentLofi||effectiveBpm!=sentBpm){
@@ -204,16 +236,21 @@ public final class PlaybackService extends Service {
         return playing?engine.visualSignal(now()):AudioVisualSignal.SILENT;
     }
     public void selectScene(String id){
-        if(profile.scene.equals(id))return;
-        if(profile.select(id,true)){mixRevision++;error="";retarget(SCENE_MS);publish();}
+        boolean same=profile.scene.equals(id);
+        if(!same&&!profile.select(id,true))return;
+        boolean manual=leaveGuidance();
+        if(same&&!manual)return;
+        if(same&&manual)profile.usePreset(id,false);
+        mixRevision++;error="";retarget(SCENE_MS);publish();
     }
     public void applyMix(String scene,float[] levels){
         if(!profile.apply(scene,levels)){error="Не удалось загрузить микс: неверные уровни.";return;}
-        mixRevision++;error="";retarget(SCENE_MS);publish();
+        leaveGuidance();mixRevision++;error="";retarget(SCENE_MS);publish();
     }
     public void setLevel(int index,float level01){
         if(profile.set(index,level01)){
-            error="";engine.layer(index,level01,now(),playing?SLIDER_MS:0);wakeTick();
+            error="";if(index==MixProfile.SLEEP_MUSIC)sentProgramMusic=level01;
+            engine.layer(index,level01,now(),playing?SLIDER_MS:0);wakeTick();
         }
     }
     public void setNoiseBalance(float white,float ocean){
@@ -239,23 +276,128 @@ public final class PlaybackService extends Service {
         applyLayerEdits(before,h);
     }
     private void applyLayerEdits(float[] before,int h){
-        error="";engine.editLayers(before,profile.levels(h),now(),playing?SLIDER_MS:0);wakeTick();
+        long n=now();float[] after=profile.levels(h);int music=MixProfile.SLEEP_MUSIC;
+        if(scenario.plan()!=null){
+            // Edits compare with the last audible program target, not its unscaled fader.
+            before[music]=sentProgramMusic;
+            if(!profile.manual(music))after[music]=sentProgramMusic;
+            sentProgramMusic=after[music];
+        }
+        error="";engine.editLayers(before,after,n,playing?SLIDER_MS:0);wakeTick();
     }
     public void setAdaptive(boolean enabled){
         if(profile.adaptive==enabled)return;
         profile.adaptive=enabled;retarget(SCENE_MS);
     }
+    // Master gain is separate: even if the user pins the melody, the overall
+    // session still fades out. Automatic stem motion never writes to saved faders.
+    private float programMusic(int h,long n){
+        int i=MixProfile.SLEEP_MUSIC;
+        return profile.level(i,h)*(profile.manual(i)?1:scenario.scorePresence(n));
+    }
+    private float[] renderTargets(int h,long n,long rampMs){
+        float[] v=profile.levels(h);
+        if(scenario.plan()!=null){
+            v[MixProfile.SLEEP_MUSIC]=sentProgramMusic=programMusic(h,n);
+            programLaneNext=n+Math.max(800,rampMs);
+        }
+        return v;
+    }
+    private void advanceProgramLane(int h,long n){
+        if(scenario.plan()==null||profile.manual(MixProfile.SLEEP_MUSIC)||n<programLaneNext)return;
+        programLaneNext=n+800;float next=programMusic(h,n);
+        if(Math.abs(next-sentProgramMusic)>.0005f){
+            engine.layer(MixProfile.SLEEP_MUSIC,next,n,800);sentProgramMusic=next;
+        }
+    }
     private void retarget(long duration){
         int h=hour();lastPart=MixProfile.daypart(h);
-        soundScene();engine.mix(profile.levels(h),now(),playing?duration:0);wakeTick();
+        long n=now(),ramp=playing?duration:0;
+        soundScene();engine.mix(renderTargets(h,n,ramp),n,ramp);wakeTick();
     }
-    public void setSleepTimer(int minutes){timer.sleep(minutes,now());lastPhase="off";wakeTick();}
+    private static int localMinute(){LocalTime t=LocalTime.now();return 60*t.getHour()+t.getMinute();}
+    private boolean autoActive(){return smartAuto&&!waking&&!timer.armed()&&scenario.plan()==null;}
+    private boolean daytimeSensors(){
+        return choice!=null&&choice!=AutoGuide.Choice.SLEEP&&choice!=AutoGuide.Choice.NIGHT_HOLD&&choice!=AutoGuide.Choice.WIND_DOWN;
+    }
+    /** Update the decision, not transport. Only the caller applies changed audio targets. */
+    private boolean evaluateAuto(long n){
+        if(!autoActive()){
+            choice=null;nightHold=false;motionUntil=-1;
+            autoReason=!smartAuto?"Авто выключен. Сцену выбираешь ты.":waking?"Авто на паузе: звучит будильник.":
+                scenario.plan()!=null?"Авто на паузе: идёт сценарий.":"Авто на паузе: установлен таймер сессии.";
+            return false;
+        }
+        if(playing&&autoMovement&&steps.walking(n))motionUntil=n+28_000;
+        boolean moving=playing&&autoMovement&&steps.available()&&n<motionUntil;
+        AutoGuide.Choice next=AutoGuide.choose(localMinute(),bedtimeMinute,wakeMinute,
+                playing&&autoLight&&light.dim(n),moving,nightHold);
+        if(playing&&next==AutoGuide.Choice.SLEEP)nightHold=true;
+        boolean changed=!next.scene.equals(profile.scene);
+        choice=next;autoReason=next.reason;
+        if(autoMovement&&!steps.available()&&daytimeSensors())autoReason+=" Датчик шагов недоступен.";
+        if(autoLight&&!light.available()&&daytimeSensors())autoReason+=" Датчик света недоступен.";
+        if(changed){profile.select(next.scene,false);mixRevision++;}
+        return changed;
+    }
+    private void refreshGuidance(){evaluateAuto(now());retarget(SCENE_MS);publish();}
+    public void setSmartAuto(boolean enabled){
+        if(smartAuto==enabled)return;
+        smartAuto=enabled;nightHold=false;motionUntil=-1;
+        prefs.edit().putBoolean("smart_auto",enabled).apply();refreshGuidance();
+    }
+    public void setAutoSchedule(int bedtime,int wake){
+        if(!AutoGuide.validSchedule(bedtime,wake)||(bedtime==bedtimeMinute&&wake==wakeMinute))return;
+        bedtimeMinute=bedtime;wakeMinute=wake;nightHold=false;
+        prefs.edit().putInt("auto_bed",bedtime).putInt("auto_wake",wake).apply();refreshGuidance();
+    }
+    public void setAutoLight(boolean enabled){
+        if(autoLight==enabled)return;
+        autoLight=enabled;prefs.edit().putBoolean("auto_light",enabled).apply();refreshGuidance();
+    }
+    public boolean setAutoMovement(boolean enabled){
+        if(enabled&&!steps.available())return false;
+        if(enabled!=autoMovement){
+            autoMovement=enabled;motionUntil=-1;prefs.edit().putBoolean("auto_movement",enabled).apply();refreshGuidance();
+        }
+        return true;
+    }
+    private boolean leaveGuidance(){
+        if(!smartAuto&&scenario.plan()==null)return false;
+        scenario.cancel(now(),playing);
+        if(smartAuto){smartAuto=false;prefs.edit().putBoolean("smart_auto",false).apply();}
+        evaluateAuto(now());return true;
+    }
+    public void setScenario(ScenarioPlan plan,int minutes){
+        if(waking||plan==null||minutes<1||minutes>120)return;
+        long n=now();timer.clear(n);lastPhase="off";scenario.start(plan,minutes,n,playing);
+        profile.arrangement(plan.scene,plan.mix());mixRevision++;refreshGuidance();
+    }
+    public void cancelScenario(){
+        if(scenario.plan()==null)return;
+        scenario.cancel(now(),playing);profile.usePreset(profile.scene,false);mixRevision++;refreshGuidance();
+    }
+    private void cancelScenarioForWake(){
+        scenario.reset();choice=null;nightHold=false;motionUntil=-1;light.stop();steps.stop();
+    }
+    private void replaceScenarioWithTimer(long n){
+        if(scenario.plan()==null)return;
+        scenario.cancel(n,playing);profile.usePreset(profile.scene,false);mixRevision++;
+    }
+    public void setSleepTimer(int minutes){
+        if(waking)return;
+        long n=now();replaceScenarioWithTimer(n);timer.sleep(minutes,n);lastPhase="off";refreshGuidance();
+    }
     public void setPomodoro(int workMinutes,int breakMinutes){
-        timer.pomodoro(workMinutes,breakMinutes,now());lastPhase=timer.phase(now());
-        if(timer.isPomodoro()){if(!"focus".equals(profile.scene))mixRevision++;profile.select("focus",false);retarget(SCENE_MS);publish();}
-        else wakeTick();
+        if(waking)return;
+        long n=now();replaceScenarioWithTimer(n);timer.pomodoro(workMinutes,breakMinutes,n);lastPhase=timer.phase(n);
+        if(timer.isPomodoro()){if(!"focus".equals(profile.scene))mixRevision++;profile.select("focus",false);}
+        refreshGuidance();
     }
-    public void clearTimers(){timer.clear(now());lastPhase="off";wakeTick();}
+    public void clearTimers(){
+        if(waking)return;
+        long n=now();replaceScenarioWithTimer(n);timer.clear(n);lastPhase="off";refreshGuidance();
+    }
     /** User or active media-session play; the service is promoted *before* requesting Android 15 audio focus. */
     public void play(){
         if(playing||loading)return;
@@ -300,7 +442,7 @@ public final class PlaybackService extends Service {
             else if(playing)releaseStartupLease();
             return;
         }
-        gate.invalidate();
+        gate.invalidate();cancelScenarioForWake();
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
         if(playing){engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
         mixRevision++;profile.useWake(name,custom,music);
@@ -310,8 +452,9 @@ public final class PlaybackService extends Service {
     }
     private void beginPlaying(){
         if(playing||loading){publish();return;}
+        evaluateAuto(now());
         if(!engine.hasAssets()){fail("В сборке нет звуковых записей.");return;}
-        float[] targets=profile.levels(hour());boolean requested=false;
+        float[] targets=renderTargets(hour(),now(),0);boolean requested=false;
         for(float t:targets)if(t>0){requested=true;break;}
         if(requested&&!engine.audible(targets)){fail("В этом миксе нет доступных записей.");return;}
         try{
@@ -326,12 +469,12 @@ public final class PlaybackService extends Service {
         main.removeCallbacks(loadTimeout);loading=false;
         try{
             long n=now();reconcilePhase(n);
-            int h=hour();float[] targets=profile.levels(h);
+            int h=hour();float[] targets=renderTargets(h,n,0);
             resumedAt=n;lastPart=MixProfile.daypart(h);
             engine.deepSleep(deepSleep&&!waking);soundScene();engine.mix(targets,n,0);playing=true;
             if(!cpu.isHeld())cpu.acquire();
             releaseStartupLease(); // transfer CPU ownership without an uncovered interval
-            timer.resume(n);if(waking)wakeTimer.resume(n);
+            timer.resume(n);scenario.resume(n);if(waking)wakeTimer.resume(n);
             publish();tick();
         }catch(RuntimeException e){fail("Не удалось начать воспроизведение.");}
     }
@@ -339,14 +482,16 @@ public final class PlaybackService extends Service {
         gate.invalidate();
         if(!playing&&!loading)return;
         if(loading){loading=false;engine.release();main.removeCallbacks(loadTimeout);}
-        long n=now();playing=false;timer.pause(n);wakeTimer.pause(n);reconcilePhase(n);
+        long n=now();playing=false;scenario.pause(n);timer.pause(n);wakeTimer.pause(n);reconcilePhase(n);
         main.removeCallbacks(tick);engine.pause();releaseSystem();publish();
         stopForeground(STOP_FOREGROUND_DETACH);foreground=false;
     }
     public void stopPlayback(){
         gate.invalidate();main.removeCallbacks(tick);
         main.removeCallbacks(loadTimeout);loading=false;playing=false;engaged=false;waking=false;lastPhase="off";error="";
-        engine.release();timer.stop();wakeTimer.stop();profile.clearManual();mixRevision++;releaseSystem();
+        engine.release();timer.stop();wakeTimer.stop();
+        if(scenario.plan()!=null)profile.usePreset(profile.scene,false);
+        scenario.reset();profile.clearManual();mixRevision++;releaseSystem();evaluateAuto(now());
         media.setActive(false);updateMedia();
         stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;notices.cancel(NOTICE);if(!gate.inFlight())stopSelf();
     }
@@ -357,7 +502,7 @@ public final class PlaybackService extends Service {
         else {stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelfResult(startId);}
     }
     private void releaseSystem(){
-        steps.stop();effectiveBpm=inWalk()?walkBpm:DEFAULT_BPM;
+        steps.stop();light.stop();motionUntil=-1;nightHold=false;effectiveBpm=inWalk()?walkBpm:DEFAULT_BPM;
         releaseStartupLease();
         if(cpu.isHeld())cpu.release();
         output.settleMaster(now());output.releaseFocus();
@@ -376,17 +521,18 @@ public final class PlaybackService extends Service {
     private void tick(){
         main.removeCallbacks(tick);if(!playing)return;
         long n=now();
-        if(timer.expired(n)||(waking&&wakeTimer.expired(n))){stopPlayback();return;}
+        if(scenario.expired(n)||timer.expired(n)||(waking&&wakeTimer.expired(n))){stopPlayback();return;}
         int h=hour();int part=MixProfile.daypart(h);
         boolean phaseChange=reconcilePhase(n);
-        if(phaseChange || (part!=lastPart&&profile.adaptive)){
-            soundScene();engine.mix(profile.levels(h),n,SCENE_MS);publish();
+        boolean autoChange=evaluateAuto(n);
+        if(phaseChange || autoChange || (part!=lastPart&&profile.adaptive)){
+            soundScene();engine.mix(renderTargets(h,n,SCENE_MS),n,SCENE_MS);publish();
         }
-        lastPart=part;activity();
+        lastPart=part;activity();advanceProgramLane(h,n);
         float attack=Math.min(1f,(n-resumedAt)/200f);
         long wakeLeft=wakeTimer.sleepLeft(n);
         float wakeGain=waking?SessionTimer.wakeGain(wakeLeft,wakeTarget):1;
-        try{engine.render(n,output.gainAt(n)*attack*timer.sleepGain(n)*wakeGain);}
+        try{engine.render(n,output.gainAt(n)*attack*timer.sleepGain(n)*wakeGain*scenario.gain(n));}
         catch(IllegalStateException e){fail("Воспроизведение прервано. Нажмите Play для повтора.");return;}
         long sleep=timer.sleepLeft(n);
         long delay=engine.moving(n)||output.moving(n)||attack<1||(sleep>0 && sleep<=4000)
@@ -394,7 +540,7 @@ public final class PlaybackService extends Service {
         if(sleep>0)delay=Math.min(delay,sleep>4000?sleep-4000:sleep);
         if(waking)delay=Math.min(delay,wakeLeft>4000?wakeLeft-4000:wakeLeft);
         if(timer.isPomodoro())delay=Math.min(delay,timer.phaseLeft(n));
-        main.postDelayed(tick,Math.max(1,delay));
+        main.postDelayed(tick,Math.max(1,Math.min(delay,scenario.nextTick(n))));
     }
     private PendingIntent openApp(){
         Intent i=new Intent(this,MainActivity.class)
@@ -409,6 +555,7 @@ public final class PlaybackService extends Service {
     }
     private String title(){
         if(waking)return "Мягкое пробуждение";
+        if(scenario.plan()!=null)return scenario.plan().label;
         switch(profile.scene){case "focus":return "Фокус";case "relax":return "Отдых";
             case "sleep":return "Сон";case "nature":return "Природа";case "walk":return "Прогулка";default:return profile.scene;}
     }
