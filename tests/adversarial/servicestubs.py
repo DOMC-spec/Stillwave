@@ -49,3 +49,21 @@ if __name__=='__main__':
     mixer=src/'io/domc/stillwave/MixerEngine.java'
     mixer.write_text(mixer.read_text().replace('void scene(String s){}',
         'String scene="sleep";float rhythm,bpm;boolean lofi; void scene(String s){scene=s;}void activity(float r,boolean l,float b){if(!"focus".equals(scene)&&!"walk".equals(scene)){rhythm=0;lofi=false;return;}rhythm=r;lofi=l;bpm=b;}AudioVisualSignal.Frame visualSignal(long n){return new AudioVisualSignal.Frame(.3f,.2f,.1f,.4f);}'))
+
+# Aggregate statistics are flushed atomically, through the real SharedPreferences.Editor shape.
+prefs=src/'android/content/SharedPreferences.java'
+prefs.write_text(prefs.read_text().replace('public SharedPreferences edit(){return this;}', '''
+ public java.util.Map<String,?> getAll(){return new java.util.HashMap<>(d);}
+ public Editor edit(){return new Editor();}
+ public class Editor{
+   private final java.util.Map<String,Object> writes=new java.util.HashMap<>();private boolean cleared;
+   public Editor clear(){cleared=true;return this;}
+   public Editor putLong(String k,long v){writes.put(k,v);return this;}
+   public Editor putBoolean(String k,boolean v){writes.put(k,v);return this;}
+   public Editor putFloat(String k,float v){writes.put(k,v);return this;}
+   public Editor putInt(String k,int v){writes.put(k,v);return this;}
+   public void apply(){if(cleared)d.clear();d.putAll(writes);}
+ }
+'''))
+if __name__=='__main__':
+    mixer.write_text(mixer.read_text().replace('boolean hasAssets()', 'boolean hasListeningOutput(){return open&&master>0;}boolean hasAssets()'))

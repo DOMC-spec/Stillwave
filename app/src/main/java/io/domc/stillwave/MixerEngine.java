@@ -214,6 +214,12 @@ final class MixerEngine {
         }
         return signalMix.frame();
     }
+    /** Confirms a started, nonzero-gain app output, not whether the listener or hardware heard it. */
+    boolean hasListeningOutput(){
+        if(!active)return false;
+        for(int i=0;i<started.length;i++)if(started[i]&&(scores[i]!=null||recordingGain[i]>0))return true;
+        return false;
+    }
     void pause(){
         active=false;
         for(int i=0;i<scores.length;i++)if(scores[i]!=null){started[i]=false;scores[i].gain(0);}
