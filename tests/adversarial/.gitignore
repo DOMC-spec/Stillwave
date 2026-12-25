@@ -1,0 +1,8 @@
+classes/
+stubs/
+alarmclasses/
+alarmstubs/
+serviceclasses/
+servicestubs/
+*.dex
+__pycache__/
