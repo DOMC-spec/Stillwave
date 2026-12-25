@@ -169,15 +169,7 @@ public final class ImmersionArtTest {
         art.night(false);
         require(Arrays.equals(day,pixels(render(art,260,150,0))),"day colors restored exactly");
         visibleMotion();fitAndContinuity();restrainedMotion();motionPauses();
-        System.out.println("Immersion: 4 scenes + wake, 18 mix layers, night luminance, lifecycle/reduced-motion clock");
-        if(args.length>0){
-            String[] ids={"focus","relax","sleep","nature","dawn"};
-            for(String id:ids){
-                float[] mix=new float[KEYS.length]; mix[1]=.42f;mix[2]=.35f;mix[3]=.4f;mix[6]=.55f;
-                art.update(id,"dawn".equals(id),.86f,mix);
-                javax.imageio.ImageIO.write(render(art,360,760,12),"png",new java.io.File(args[0],id+"-portrait.png"));
-                javax.imageio.ImageIO.write(render(art,760,360,12),"png",new java.io.File(args[0],id+"-landscape.png"));
-            }
-        }
+        System.out.println("Immersion: 4 contour fields + wake, 18 mix layers, 2 s visible motion, "+
+            "portrait/landscape fit, frame continuity, night luminance/travel, visibility and freeze clock");
     }
 }
