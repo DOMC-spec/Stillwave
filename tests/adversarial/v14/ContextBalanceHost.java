@@ -61,8 +61,25 @@ public final class ContextBalanceHost {
         s.setContextBalance(.25f,fresh[6]);after=s.snapshot().levels;
         near(after[2]/after[0],fresh[2]/fresh[0]);near(after[1]/after[0],fresh[1]/fresh[0]);
     }
+    static void exactEndpoints(PlaybackService s){
+        s.setAdaptive(false);s.selectScene("focus");
+        s.setLevel(6,.01f);s.setLevel(7,1);s.setMusicBalance(.01f);
+        s.setLevel(7,1);s.setMusicBalance(.01f);
+        float[] before=s.snapshot().levels;ok(before[6]>0&&before[6]<.0001f,"legacy music setup");
+        s.setContextBalance(s.snapshot().rhythm,0f);
+        ok(s.snapshot().levels[6]==0f&&s.snapshot().levels[7]==before[7],"endpoint left live music audible");
+        s.setRhythm(.99999f);s.setContextBalance(1,0);ok(s.snapshot().rhythm==1,"did not settle rhythm at 1");
+        s.setRhythm(.00001f);s.setContextBalance(0,0);ok(s.snapshot().rhythm==0,"did not settle rhythm at 0");
+        float[] v=new float[18];v[0]=1;v[4]=.00001f;s.applyMix("sleep",v);
+        s.setContextBalance(0,0);ok(s.snapshot().levels[4]==0f,"endpoint did not mute noise group");
+        Arrays.fill(v,0);v[0]=.00000001f;v[4]=1;s.applyMix("sleep",v);
+        float currentX=MixProfile.environmentBalance(s.snapshot().levels);
+        ok(currentX<1,"nonempty nature group projected as absent");
+        s.setContextBalance(currentX,.2f);ok(s.snapshot().levels[0]==v[0],"y-only changed tiny nature group");
+        s.setContextBalance(1,.2f);ok(s.snapshot().levels[0]==0f,"endpoint did not mute nature group");
+    }
     public static void main(String[] args){
-        PlaybackService s=new PlaybackService();s.onCreate();mainMusic(s);calm(s);saturatedAndEdited(s);
+        PlaybackService s=new PlaybackService();s.onCreate();mainMusic(s);calm(s);saturatedAndEdited(s);exactEndpoints(s);
         ok(!s.snapshot().playing&&!s.snapshot().loading&&s.queued==null,"context pad started transport");
         s.onDestroy();
         System.out.println("PASS: context-sensitive XY rhythm/env balance + independent live music level, bounded mute restoration, untouched faders, no auto-start.");

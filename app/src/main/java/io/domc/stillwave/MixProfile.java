@@ -78,8 +78,17 @@ final class MixProfile {
     static float environmentBalance(float[] levels){
         if(levels==null||levels.length!=KEYS.length)return .5f;
         for(int i=0;i<levels.length;i++)if(environmentLayer(i)&&!valid(levels[i]))return .5f;
-        float noise=sum(levels,NOISE_LAYERS),total=noise+sum(levels,NATURE_LAYERS);
-        return total>0?noise/total:.5f;
+        float noise=sum(levels,NOISE_LAYERS),nature=sum(levels,NATURE_LAYERS),total=noise+nature;
+        if(total==0)return .5f;
+        float balance=noise/total;
+        // Reserve exact endpoints for truly muted groups, even if float rounding
+        // would otherwise lose a tiny contribution to the environmental sum.
+        if(balance==1&&nature>0)return Math.nextDown(1f);
+        if(balance==0&&noise>0)return Math.nextUp(0f);
+        return balance;
+    }
+    static boolean axisChanged(float before,float next){
+        return next==0f||next==1f?before!=next:Math.abs(next-before)>=AXIS_EPSILON;
     }
     private static void proportions(float[] levels,int[] group,float[] shares,float total,int defaultLayer){
         for(int i=0;i<group.length;i++)shares[i]=total>0?levels[group[i]]/total:(group[i]==defaultLayer?1:0);
@@ -94,7 +103,7 @@ final class MixProfile {
     boolean setEnvironmentBalance(float x,int hour){
         if(!valid(x))return false;
         float[] current=levels(hour);
-        if(Math.abs(x-environmentBalance(current))<AXIS_EPSILON)return false;
+        if(!axisChanged(environmentBalance(current),x))return false;
         if(Float.isNaN(environmentTotal)){
             float nature=sum(current,NATURE_LAYERS),noise=sum(current,NOISE_LAYERS);
             proportions(current,NATURE_LAYERS,natureShares,nature,OCEAN);
