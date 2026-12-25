@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import java.time.ZoneId;
 import java.util.UUID;
@@ -13,6 +14,8 @@ public final class AlarmScheduler {
     static final String FIRE = "io.domc.stillwave.WAKE_ALARM";
     private static final String STORE = "wake_alarm_v1", TOKEN = "token", AT = "at", BOOT = "boot";
     private static final int FLAGS = PendingIntent.FLAG_IMMUTABLE;
+    private static String justScheduled;
+    private static long scheduledElapsed;
     private AlarmScheduler() {}
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences(STORE, Context.MODE_PRIVATE); }
     private static AlarmManager manager(Context c) { return (AlarmManager)c.getSystemService(Context.ALARM_SERVICE); }
@@ -48,6 +51,8 @@ public final class AlarmScheduler {
         // The system stops reporting an alarm when it starts delivering it. Do not clear
         // the valid one-shot token here during the allowed late-delivery window.
         if (at<=now) return 0;
+        // Do not race a just-accepted registration against a transient system clock summary.
+        if (token.equals(justScheduled) && SystemClock.elapsedRealtime()-scheduledElapsed<2_000L) return at;
         AlarmManager.AlarmClockInfo earliest=manager(c).getNextAlarmClock();
         if (!AlarmTime.registrationMayExist(at,earliest==null?0:earliest.getTriggerTime())) {
             // Avoid canceling a delivery that became due while querying the system.
@@ -71,12 +76,12 @@ public final class AlarmScheduler {
             if (!p.edit().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot(c)).putString("scene",scene).putFloat("gain",gain).commit()) {
                 drop(c,token); cancel(c); drop(c,prior); return false;
             }
-            drop(c,prior); return true;
+            drop(c,prior); justScheduled=token; scheduledElapsed=SystemClock.elapsedRealtime(); return true;
         } catch (SecurityException e) { fire.cancel(); if (!canSchedule(c)) cancel(c); return false; }
     }
     public static synchronized void cancel(Context c) {
         SharedPreferences p=prefs(c); String old=p.getString(TOKEN,null);
-        p.edit().clear().commit(); drop(c,old);
+        p.edit().clear().commit(); drop(c,old); justScheduled=null;
     }
     static synchronized Intent consume(Context c,Intent intent) {
         if (intent==null || !FIRE.equals(intent.getAction())) return null;
