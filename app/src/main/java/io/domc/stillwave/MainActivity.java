@@ -688,9 +688,12 @@ public final class MainActivity extends Activity {
             if(exact&&s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
             else balanceMixer.setEditingEnabled(false);
         }
+        if(s!=null&&s.night)timer=(s.nightSettling?"Подготовка ко сну":"Ночной фон")+" · до рассвета "+duration(s.sleepRemainingMs);
         if(s!=null&&s.waking)timer=(s.dawning?"Рассвет · до сигнала ":"Пробуждение · до тишины ")+duration(s.wakeRemainingMs);
         long alarm=nextAlarm();boolean mutedMaster=s!=null&&s.masterVolume==0f;
-        text(alarmLabel,alarm>0?"Сигнал: "+alarmClock(alarm)+(AlarmScheduler.hasDawn(this)?" · рассвет с "+alarmClock(alarm-AlarmTime.LEAD):"")+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):"Нет предстоящего будильника");
+        String issue=alarm==0?AlarmScheduler.finalIssue(this):"";
+        text(alarmLabel,alarm>0?"Сигнал: "+alarmClock(alarm)+(AlarmScheduler.hasDawn(this)?" · рассвет с "+alarmClock(alarm-AlarmTime.LEAD):"")+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):
+            issue.isEmpty()?"Нет предстоящего будильника":"Последний будильник: "+issue);
         if(timerLabel!=null)text(timerLabel,timer);
         if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm)+(mutedMaster?" (без звука)":"");if(mutedMaster&&playing)st+=(st.isEmpty()?"":"  ·  ")+"Общая громкость 0%";text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(errorText!=null){String error=s==null?"":s.error;errorText.setVisibility(error==null||error.isEmpty()?View.GONE:View.VISIBLE);if(error!=null&&!error.isEmpty())text(errorText,error);}
@@ -756,7 +759,7 @@ public final class MainActivity extends Activity {
     }
     private void offerNight(long at){
         dialog("Будильник установлен: "+alarmClock(at))
-            .setMessage("Рассвет начнётся в "+alarmClock(at-AlarmTime.LEAD)+". Android может показать его как ближайший будильник, но время подъёма не изменилось. До рассвета приложение не запустит звук само. Если хочешь ночной фон, включи сцену «Сон» сейчас: она заменит текущий микс и таймер и плавно стихнет перед рассветом. Пауза ночью выключит фон, но оставит утренний будильник.")
+            .setMessage("Рассвет начнётся в "+alarmClock(at-AlarmTime.LEAD)+". Android может показать его как ближайший будильник, но время подъёма не изменилось. До рассвета приложение не запустит звук само. Если хочешь ночной фон, включи сцену «Сон» сейчас: она заменит текущий микс и таймер. В начале фон плавно станет тише (до 20 минут), затем останется ровным и стихнет перед рассветом. Пауза ночью выключит фон, но оставит утренний будильник.")
             .setNegativeButton("Только будильник",null)
             .setPositiveButton("Включить «Сон»",(a,b)->{
                 if(service==null||!service.startNightUntilDawn(at))toast("Ночной фон не включён. Проверь время и громкость.");

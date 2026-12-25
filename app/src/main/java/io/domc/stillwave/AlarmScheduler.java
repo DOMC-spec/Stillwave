@@ -22,6 +22,8 @@ public final class AlarmScheduler {
     // A receiver -> service delivery is not authority to start later. It must also obtain
     // this single-use, in-process grant. Killing the process loses the grant, not the final OS alarm.
     private static String dispatch,phase,active;
+    private static final String ISSUE="final_issue", UNCONFIRMED="Запуск звука не подтверждён.";
+    private static boolean activeFinal;
     private static long dispatchAt;
     private static int dispatchBoot;
     private AlarmScheduler(){}
@@ -53,6 +55,7 @@ public final class AlarmScheduler {
         }
     }
     private static void dropBoth(Context c,String id){drop(c,id,true);drop(c,id,false);}
+    static String finalIssue(Context c){return prefs(c).getString(ISSUE,"");}
     static synchronized boolean hasDawn(Context c){return prefs(c).getInt(PRE,0)!=0;}
     static synchronized String nightId(Context c,long at){
         SharedPreferences p=prefs(c);
@@ -97,7 +100,7 @@ public final class AlarmScheduler {
             manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at,ui),operation(c,token,false,0));
             boolean pre=dawn&&at-AlarmTime.LEAD>System.currentTimeMillis();
             if(pre)manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at-AlarmTime.LEAD,ui),operation(c,token,true,0));
-            if(!p.edit().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot).putInt(PRE,pre?1:0)
+            if(!p.edit().clear().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot).putInt(PRE,pre?1:0)
                     .putString("scene",scene).putFloat("gain",gain).putFloat("music",music).commit()){
                 dropBoth(c,token);cancel(c);dropBoth(c,prior);return false;
             }
@@ -116,7 +119,12 @@ public final class AlarmScheduler {
     static synchronized void dismissDelivery(Context c,String id){
         String pending=prefs(c).getString(TOKEN,null);
         if(pending!=null&&(pending.equals(dispatch)||pending.equals(id))){cancel(c);return;}
+        if(dispatch!=null&&"final".equals(phase))prefs(c).edit().clear().commit();
         dispatch=null;active=null;
+    }
+    static synchronized void interruptPrelude(String activePrelude){
+        if("dawn".equals(phase))dispatch=null;
+        if(activePrelude!=null&&activePrelude.equals(active))active=null;
     }
     static synchronized boolean current(String id){return id!=null&&id.equals(active);}
     static synchronized Intent consume(Context c,Intent intent){
@@ -136,7 +144,9 @@ public final class AlarmScheduler {
         }else if(!AlarmTime.eligible(saved,saved,at,now))return null;
         String scene=p.getString("scene","nature");float gain=p.getFloat("gain",.55f),music=p.getFloat("music",0);
         if(!pre){
-            boolean erased=p.edit().clear().commit();dropBoth(c,saved);dispatch=null;
+            // Removing replay authority and saving a passive receipt must be atomic. If Android
+            // kills the process between receiver and service, the next launch can explain the gap.
+            boolean erased=p.edit().clear().putString(ISSUE,UNCONFIRMED).commit();dropBoth(c,saved);dispatch=null;
             if(!erased)return null;
         }
         dispatch=saved;dispatchAt=at;dispatchBoot=boot;phase=pre?"dawn":"final";
@@ -145,8 +155,15 @@ public final class AlarmScheduler {
             .putExtra(PlaybackService.EXTRA_WAKE_SCENE,scene).putExtra(PlaybackService.EXTRA_WAKE_GAIN,gain)
             .putExtra(PlaybackService.EXTRA_WAKE_MUSIC,music);
     }
-    static synchronized void dispatchFailed(Intent i){
-        if(i!=null&&dispatch!=null&&dispatch.equals(i.getStringExtra(ID))&&phase.equals(i.getStringExtra(STAGE)))dispatch=null;
+    static synchronized void dispatchFailed(Context c,Intent i){
+        if(i==null||dispatch==null||!dispatch.equals(i.getStringExtra(ID))||!phase.equals(i.getStringExtra(STAGE)))return;
+        if("final".equals(phase))prefs(c).edit().putString(ISSUE,"Android не разрешил фоновое воспроизведение.").commit();
+        dispatch=null;
+    }
+    static synchronized void finalResult(Context c,String token,String issue){
+        // A late failure from a superseded morning cannot touch a new registration.
+        if(!activeFinal||!current(token)||prefs(c).getString(TOKEN,null)!=null)return;
+        if(issue.isEmpty())prefs(c).edit().clear().commit();else prefs(c).edit().putString(ISSUE,issue).commit();
     }
     static synchronized boolean take(Context c,Intent i){
         String id=i.getStringExtra(ID);
@@ -155,6 +172,6 @@ public final class AlarmScheduler {
         long now=System.currentTimeMillis();
         if(!canSchedule(c)||boot(c)!=dispatchBoot||!("dawn".equals(phase)?AlarmTime.dawnEligible(dispatchAt,now):
                 AlarmTime.eligible(id,id,dispatchAt,now)))return false;
-        active=id;return true;
+        active=id;activeFinal="final".equals(phase);return true;
     }
 }

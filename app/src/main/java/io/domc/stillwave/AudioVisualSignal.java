@@ -37,9 +37,9 @@ public final class AudioVisualSignal {
         private float bassL,bassR,lpL,lpR;
         private long filterEpoch=Long.MIN_VALUE;
         private static final class Reading {
-            final long epoch,time;final float rms,low,high,peak;
-            Reading(long epoch,long time,float rms,float low,float high,float peak){
-                this.epoch=epoch;this.time=time;this.rms=rms;this.low=low;this.high=high;this.peak=peak;
+            final long epoch,time,frames;final float rms,low,high,peak;
+            Reading(long epoch,long time,long frames,float rms,float low,float high,float peak){
+                this.epoch=epoch;this.time=time;this.frames=frames;this.rms=rms;this.low=low;this.high=high;this.peak=peak;
             }
         }
         private volatile Reading latest;
@@ -55,8 +55,20 @@ public final class AudioVisualSignal {
                 squares+=l*l+r*r;low+=bassL*bassL+bassR*bassR;high+=hl*hl+hr*hr;
                 peak=Math.max(peak,Math.max(Math.abs(l),Math.abs(r)));
             }
-            latest=new Reading(epoch,time,(float)Math.sqrt(squares/accepted),(float)Math.sqrt(low/accepted),
+            Reading last=latest;
+            long frames=(last==null||last.epoch!=epoch?0:last.frames)+(peak>0?accepted/2:0);
+            latest=new Reading(epoch,time,frames,(float)Math.sqrt(squares/accepted),(float)Math.sqrt(low/accepted),
                 (float)Math.sqrt(high/accepted),peak);
+        }
+        // The stats observer runs on the service looper. Consume only actual non-silent
+        // samples accepted in this gain epoch. A stalled writer cannot advance the counter.
+        private long observedEpoch=Long.MIN_VALUE,observedFrames;
+        long pollFrames(long epoch,long now,float gain){
+            Reading r=latest;
+            if(observedEpoch!=epoch){observedEpoch=epoch;observedFrames=0;}
+            if(r==null||r.epoch!=epoch)return 0;
+            long count=r.frames-observedFrames;observedFrames=r.frames;
+            return gain>0&&now>=r.time&&now-r.time<420?count:0;
         }
         void addTo(Mix mix,long epoch,long now,float gain){
             Reading reading=latest;

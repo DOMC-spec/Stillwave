@@ -61,4 +61,4 @@ if __name__=='__main__':
         'String scene="sleep";float rhythm,bpm;boolean lofi; void scene(String s){scene=s;}void activity(float r,boolean l,float b){if(!"focus".equals(scene)&&!"walk".equals(scene)){rhythm=0;lofi=false;return;}rhythm=r;lofi=l;bpm=b;}AudioVisualSignal.Frame visualSignal(long n){return new AudioVisualSignal.Frame(.3f,.2f,.1f,.4f);}'))
 
 if __name__=='__main__':
-    mixer.write_text(mixer.read_text().replace('boolean hasAssets()', 'boolean hasListeningOutput(){return open&&master>0;}boolean hasAssets()'))
+    mixer.write_text(mixer.read_text().replace('boolean hasAssets()', 'long pollScoreMillis(long now){return 0;}boolean hasRecordingOutput(){return open&&master>0;}boolean hasAssets()'))

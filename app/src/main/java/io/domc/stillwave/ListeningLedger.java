@@ -34,6 +34,10 @@ final class ListeningLedger {
         if(active>=0)totals[active]=millis(KEYS[active],now);
         active=-1;
     }
+    void creditScore(String scene,long ms){
+        int i=index(scene);
+        if(enabled&&i>=0&&ms>0)totals[i]=Math.min(LIMIT,totals[i]+Math.min(ms,LIMIT));
+    }
     void rendered(String scene,long now){
         int i=index(scene);
         if(!enabled||i==active)return;
