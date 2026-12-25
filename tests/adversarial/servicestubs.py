@@ -48,4 +48,4 @@ stub('io.domc.stillwave.WakeStartLease','static final String EXTRA="lease";stati
 if __name__=='__main__':
     mixer=src/'io/domc/stillwave/MixerEngine.java'
     mixer.write_text(mixer.read_text().replace('void scene(String s){}',
-        'String scene;float rhythm,bpm;boolean lofi; void scene(String s){scene=s;}void activity(float r,boolean l,float b){rhythm=r;lofi=l;bpm=b;}AudioVisualSignal.Frame visualSignal(long n){return new AudioVisualSignal.Frame(.3f,.2f,.1f,.4f);}'))
+        'String scene="sleep";float rhythm,bpm;boolean lofi; void scene(String s){scene=s;}void activity(float r,boolean l,float b){if(!"focus".equals(scene)&&!"walk".equals(scene)){rhythm=0;lofi=false;return;}rhythm=r;lofi=l;bpm=b;}AudioVisualSignal.Frame visualSignal(long n){return new AudioVisualSignal.Frame(.3f,.2f,.1f,.4f);}'))

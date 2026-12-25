@@ -89,7 +89,7 @@ public final class PlaybackService extends Service {
         focusRhythm=readNumber("focus_rhythm",0,0,1);walkRhythm=readNumber("walk_rhythm",.75f,0,1);
         focusLofi=readFlag("focus_lofi");walkLofi=readFlag("walk_lofi");
         walkBpm=readNumber("walk_bpm",DEFAULT_BPM,55,160);walkSync=readFlag("walk_sync");
-        activity();
+        soundScene();
         try{deepSleep=prefs.getBoolean(DEEP_SLEEP,true);}catch(ClassCastException bad){deepSleep=true;}
         engine.deepSleep(deepSleep);
         output=new PlaybackOutput(new PlaybackOutput.Settings(){
@@ -196,7 +196,9 @@ public final class PlaybackService extends Service {
     private void soundScene(){
         // Manual scene edits during an alarm must not activate Walk's generator path.
         engine.scene(waking&&"walk".equals(profile.scene)?"nature":profile.scene);
-        activity();
+        // MixerEngine maintains its own scene-specific requests; equal numbers in a
+        // different scene do not prove that the correct request was dispatched.
+        sentRhythm=Float.NaN;activity();
     }
     public AudioVisualSignal.Frame visualSignal(){
         return playing?engine.visualSignal(now()):AudioVisualSignal.SILENT;
