@@ -44,7 +44,11 @@ public final class ActivityMusicTest {
                 short[] dry=phrase(seed,lofi,0,118,n,false),wet=lofi?dust:house;
                 short[] half=phrase(seed,lofi,.5f,118,n,false);
                 require(Arrays.equals(half,phrase(seed,lofi,.5f,118,n,true)),"fragment-dependent notes/control");
-                for(int i=0;i<half.length;i++)require(Math.abs(half[i]-(dry[i]+wet[i])*.5)<=1,"not a continuous wet/dry mix");
+                if(!lofi)for(int i=0;i<half.length;i++)require(Math.abs(half[i]-(dry[i]+wet[i])*.5)<=1,"not a continuous wet/dry mix");
+                else{
+                    require(!Arrays.equals(dry,phrase(seed,false,0,118,n,false)),"enabling lo-fi on default Focus is inaudible");
+                    require(!Arrays.equals(half,dry)&&!Arrays.equals(half,wet),"lo-fi slider has a dead half");
+                }
             }
         }
         require(!Arrays.equals(phrase(13,true,1,111,n,false),phrase(29,true,1,111,n,false)),"seed has no influence");

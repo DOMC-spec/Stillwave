@@ -8,9 +8,12 @@ final class SceneScore {
     }
     private static final int FRAMES=1024, FADE=5*EndlessScore.RATE, STYLE_FADE=2*EndlessScore.RATE;
     private static final class Request {
-        final Route route;final int mix;final boolean lofi;final float bpm;
+        final Route route;final int mix;final boolean lofi;final float bpm,rhythm;
         Request(Route route,float rhythm,boolean lofi,float bpm){
-            this.route=route;mix=Math.round(rhythm*STYLE_FADE);this.lofi=lofi;this.bpm=bpm;
+            this.route=route;this.rhythm=rhythm;this.lofi=lofi;this.bpm=bpm;
+            // With lo-fi enabled, zero retains a warm keys-only tint. The regular zero
+            // position is always exactly the classic stream.
+            mix=Math.round((lofi?.40f+.60f*rhythm:rhythm)*STYLE_FADE);
         }
     }
     private Request focus=new Request(Route.FOCUS,0,false,108),walk=new Request(Route.WALK,.75f,false,108);
@@ -65,7 +68,7 @@ final class SceneScore {
             else{
                 // Advance classic even beneath a full rhythm: a return to zero rejoins today's
                 // ambient phrase, not its first note. Stop active DSP at exactly zero.
-                if(target==Route.FOCUS||target==Route.WALK)activityScore.style(controls.lofi,controls.bpm);
+                if(bandEnd!=0)activityScore.style(controls.lofi,controls.bpm,controls.rhythm);
                 activityScore.render(band,n);
                 int dir=Integer.compare(bandEnd,bandMix);
                 for(int i=0;i<n;i++){

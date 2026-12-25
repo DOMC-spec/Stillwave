@@ -96,13 +96,17 @@ final class ActivityScore {
         void note(int pitch,int voice,double seconds,float amp,float pan){
             for(Tone t:tones)if(t.remaining==0){t.note(pitch,voice,seconds,amp,pan);return;}
         }
-        void sample(){
-            float left=0,right=0;
-            for(Tone t:tones)if(t.remaining>0){float x=t.next();left+=t.panL*x;right+=t.panR*x;}
+        void sample(float groove){
+            float left=0,right=0,bass=0;
+            for(Tone t:tones)if(t.remaining>0){
+                float x=t.next();
+                if(t.voice==0)bass+=t.panL*x; // Centered foundation, dry like the kick.
+                else{left+=t.panL*x;right+=t.panR*x;}
+            }
             // Small asymmetric reflections of the pitched parts only; the low drum stays central.
             float a=roomL[lp],b=roomR[rp];roomL[lp]=left+.16f*b;roomR[rp]=right+.16f*a;
             if(++lp==roomL.length)lp=0;if(++rp==roomR.length)rp=0;
-            drums.tick();l=left+.19f*b+drums.l;r=right+.19f*a+drums.r;
+            drums.tick();l=left+.19f*b+groove*(bass+drums.l);r=right+.19f*a+groove*(bass+drums.r);
         }
     }
 
@@ -112,16 +116,16 @@ final class ActivityScore {
     private final Ensemble pulse,loft;
     private double tickPhase,bpm=108,wantBpm=108;
     private long bar=-1;
-    private int tick,styleMix,wantStyle,home,away,reply,upper,color,swing,root;
+    private int tick,styleMix,wantStyle,grooveMix,wantGroove,home,away,reply,upper,color,swing,root;
     private boolean first=true;
     ActivityScore(long seed){
         // Identical session transposition to both legacy faders; independent phrase choices.
         tonic=43+new Random(seed).nextInt(4);form=new Random(seed^0x2400bc17L);
         pulse=new Ensemble(false,form.nextInt());loft=new Ensemble(true,form.nextInt());
     }
-    void style(boolean lofi,float tempo){
-        wantBpm=tempo;wantStyle=lofi?MORPH:0;
-        if(first){bpm=tempo;styleMix=wantStyle;}
+    void style(boolean lofi,float tempo,float rhythm){
+        wantBpm=tempo;wantStyle=lofi?MORPH:0;wantGroove=Math.round(rhythm*MORPH);
+        if(first){bpm=tempo;styleMix=wantStyle;grooveMix=wantGroove;}
     }
     private int note(int degree){return tonic+(degree/5)*12+SCALE[degree%5];}
     private void downbeat(){
@@ -183,11 +187,11 @@ final class ActivityScore {
         for(int i=0;i<n;i++){
             // Slew tempo without resetting beat phase or any voices.
             double diff=wantBpm-bpm;bpm+=Math.max(-10.0/RATE,Math.min(10.0/RATE,diff));
-            pulse.sample();loft.sample();
+            pulse.sample(1);loft.sample(grooveMix/(float)MORPH);
             float w=styleMix/(float)MORPH;
             pcm[2*i]=pcm(pulse.l+(loft.l-pulse.l)*w);
             pcm[2*i+1]=pcm(pulse.r+(loft.r-pulse.r)*w);
-            styleMix+=Integer.compare(wantStyle,styleMix);
+            styleMix+=Integer.compare(wantStyle,styleMix);grooveMix+=Integer.compare(wantGroove,grooveMix);
             tickPhase+=bpm*(48.0/(60.0*RATE));
             if(tickPhase>=1){tickPhase-=1;tick=(tick+1)%BAR;event();}
         }
