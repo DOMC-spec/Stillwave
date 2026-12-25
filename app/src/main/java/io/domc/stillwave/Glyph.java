@@ -30,6 +30,7 @@ final class Glyph extends View {
                 c.drawCircle(12,12,5.6f,p);c.drawCircle(12,12,2.1f,p);
                 for(int i=0;i<8;i++){c.save();c.rotate(i*45,12,12);c.drawLine(12,3,12,6.4f,p);c.restore();}break;
             case "info":c.drawCircle(12,12,8.6f,p);c.drawLine(12,11,12,16,p);p.setStyle(Paint.Style.FILL);c.drawCircle(12,7.6f,1.1f,p);break;
+            case "saved-fill":p.setStyle(Paint.Style.FILL);poly(c,6,20,6,4,18,4,18,20,12,16,6,20);break;
             case "saved":poly(c,6,20,6,4,18,4,18,20,12,16,6,20);break;
             case "arrow":poly(c,10,6,16,12,10,18);break;
             default:c.drawCircle(12,12,7,p);

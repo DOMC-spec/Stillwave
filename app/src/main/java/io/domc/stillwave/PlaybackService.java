@@ -74,12 +74,18 @@ public final class PlaybackService extends Service {
             deepSleep=s.deepSleep;sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
         }
     }
+    private DeviceListening listening;
+    boolean listeningStatsEnabled(){return listening.ledger.enabled();}
+    long listeningMillis(String scene){return listening.ledger.millis(scene,now());}
+    void setListeningStats(boolean enabled){listening.enabled(enabled,now());if(enabled&&playing)wakeTick();}
+    void clearListeningStats(){listening.clear(now());}
     public State snapshot(){return new State(this,now());}
     private static long now(){return SystemClock.elapsedRealtime();}
     private static int hour(){return LocalTime.now().getHour();}
     @Override public IBinder onBind(Intent intent){return binder;}
     @Override public void onCreate(){
         super.onCreate();
+        listening=new DeviceListening(this);
         engine=new MixerEngine(this,key->fail("Не удалось воспроизвести слой: "+key),this::wakeTick);
         audio=getSystemService(AudioManager.class);notices=getSystemService(NotificationManager.class);
         cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
@@ -302,7 +308,7 @@ public final class PlaybackService extends Service {
         }
         gate.invalidate();
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
-        if(playing){engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
+        if(playing){listening.silence(now());engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
         mixRevision++;profile.useWake(name,custom,music);
         timer.stop();wakeTimer.stop();wakeTimer.sleep(10,now());
         waking=true;wakeTarget=goal;lastPhase="off";activity();
@@ -360,6 +366,7 @@ public final class PlaybackService extends Service {
         steps.stop();effectiveBpm=inWalk()?walkBpm:DEFAULT_BPM;
         releaseStartupLease();
         if(cpu.isHeld())cpu.release();
+        listening.silence(now());
         output.settleMaster(now());output.releaseFocus();
     }
     private void releaseStartupLease(){WakeStartLease.release(startupLease);startupLease=null;}
@@ -388,6 +395,11 @@ public final class PlaybackService extends Service {
         float wakeGain=waking?SessionTimer.wakeGain(wakeLeft,wakeTarget):1;
         try{engine.render(n,output.gainAt(n)*attack*timer.sleepGain(n)*wakeGain);}
         catch(IllegalStateException e){fail("Воспроизведение прервано. Нажмите Play для повтора.");return;}
+        // Never start from a button tap, buffering or a successful-but-muted render.
+        if(listening.ledger.enabled()){
+            if(playing&&engine.hasListeningOutput())listening.render(waking?"wake":profile.scene,n);
+            else listening.silence(n);
+        }
         long sleep=timer.sleepLeft(n);
         long delay=engine.moving(n)||output.moving(n)||attack<1||(sleep>0 && sleep<=4000)
             ||(waking&&(wakeLeft>540000 || wakeLeft<=4000))?35:1000;

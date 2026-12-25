@@ -44,7 +44,16 @@ public final class UiProbe extends Instrumentation {
                     require(token("sw_secondary")==c.getColor(android.R.color.system_accent3_200),"Secondary ignores current system palette");
                 }
             });
-            awaitService();checkActivityProfile();
+            awaitService();
+            idle(()->{
+                require(button("Моя коллекция").isShown(),"Collection shortcut missing");
+                require(firstSlider(activity.getWindow().getDecorView())==null,"Advanced layer controls leaked onto home");
+                boolean previouslySaved=find(activity.getWindow().getDecorView(),"Убрать из избранного: Фокус",false)!=null;
+                String add="В избранное: Фокус", remove="Убрать из избранного: Фокус";
+                tap(previouslySaved?remove:add);tap(previouslySaved?add:remove);
+                require(button("Слушать").isEnabled(),"Favorite toggled playback");
+            });
+            checkActivityProfile();
             idle(()->tap("Погружение"));
             idle(()->{
                 View exit=find(activity.getWindow().getDecorView(),"Выйти из погружения",false);
@@ -123,6 +132,7 @@ public final class UiProbe extends Instrumentation {
         require(slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args),"Accessible range ignored "+target);
     }
     private void checkActivityProfile(){
+        idle(()->tap("Микшер"));
         View tree=activity.getWindow().getDecorView();
         String tempo="Ручной темп, ударов в минуту",style="Lo-fi вместо минимал-техно",step="Подстраивать темп под шаг";
         int[] prior=new int[3];boolean[] lofi=new boolean[2];
@@ -130,7 +140,7 @@ public final class UiProbe extends Instrumentation {
             SeekBar f=(SeekBar)prefix(tree,"Ритм: ",false);android.widget.Switch opt=(android.widget.Switch)find(tree,style,false);
             require(f!=null&&f.isShown()&&!find(tree,step,false).isShown(),"Focus panel/sensor separation");
             prior[0]=f.getProgress();lofi[0]=opt.isChecked();change(f,prior[0]==34?35:34);opt.performClick();
-            require(button("Слушать").isEnabled(),"Focus controls started playback");tap("Сцена: Прогулка");
+            require(button("Слушать").isEnabled(),"Focus controls started playback");tap("Сцена");tap("Сцена: Прогулка");tap("Микшер");
         });
         idle(()->{
             SeekBar rhythm=(SeekBar)prefix(tree,"Ритм: ",false),bpm=(SeekBar)find(tree,tempo,false);
@@ -141,19 +151,20 @@ public final class UiProbe extends Instrumentation {
             prior[1]=rhythm.getProgress();prior[2]=bpm.getProgress();lofi[1]=opt.isChecked();
             change(rhythm,prior[1]==68?69:68);change(bpm,prior[2]==120?121:120);opt.performClick();
             require(button("Слушать").isEnabled(),"Walk settings started playback");
-            tap("Сцена: Фокус");
+            tap("Сцена");tap("Сцена: Фокус");tap("Микшер");
         });
         idle(()->{
             SeekBar rhythm=(SeekBar)prefix(tree,"Ритм: ",false);android.widget.Switch opt=(android.widget.Switch)find(tree,style,false);
             require(rhythm.getProgress()==(prior[0]==34?35:34)&&opt.isChecked()!=lofi[0],"Walk changed Focus settings");
-            change(rhythm,prior[0]);opt.performClick();tap("Сцена: Прогулка");
+            change(rhythm,prior[0]);opt.performClick();tap("Сцена");tap("Сцена: Прогулка");tap("Микшер");
         });
         idle(()->{
             SeekBar rhythm=(SeekBar)prefix(tree,"Ритм: ",false),bpm=(SeekBar)find(tree,tempo,false);
             android.widget.Switch opt=(android.widget.Switch)find(tree,style,false);
             require(rhythm.getProgress()==(prior[1]==68?69:68)&&bpm.getProgress()==(prior[2]==120?121:120)&&opt.isChecked()!=lofi[1],"Walk values didn't survive scene roundtrip");
-            change(rhythm,prior[1]);change(bpm,prior[2]);opt.performClick();tap("Сцена: Фокус");
+            change(rhythm,prior[1]);change(bpm,prior[2]);opt.performClick();tap("Сцена");tap("Сцена: Фокус");tap("Микшер");
         });
+        idle(()->tap("Сцена"));
     }
     private void checkGroups(){
         String[] groups={"Генераторы музыки","Записи музыки","Вода и погода","Лес и камин","Цветные шумы"};
@@ -192,7 +203,7 @@ public final class UiProbe extends Instrumentation {
     }
     private java.util.ArrayList<SeekBar> ranges(View v){
         java.util.ArrayList<SeekBar> result=new java.util.ArrayList<>();
-        if(v instanceof SeekBar)result.add((SeekBar)v);
+        if(isLayer(v))result.add((SeekBar)v);
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)result.addAll(ranges(g.getChildAt(i)));}
         return result;
     }
@@ -203,7 +214,7 @@ public final class UiProbe extends Instrumentation {
     }
     private void checkSleepControl(){
         idle(()->tap("Сцена"));
-        idle(()->tap("Сцена: Сон"));boolean[] original={false};
+        idle(()->{tap("Сцена: Сон");tap("Микшер");});boolean[] original={false};
         idle(()->{
             RadioButton a=profile("Классический"),b=profile("Глубокий");
             require(a.isEnabled()&&b.isEnabled()&&a.isChecked()!=b.isChecked(),"No unique enabled choice");
@@ -211,7 +222,7 @@ public final class UiProbe extends Instrumentation {
             require((original[0]?a:b).performClick(),"Profile not clickable");
         });
         try{
-            idle(()->tap("Микшер"));
+            idle(()->{tap("Сцена");tap("Микшер");});
             idle(()->{
                 require(profile("Глубокий").isChecked()!=original[0],"Mixer did not reflect scene choice");
                 require(button("Слушать").isEnabled(),"Selecting a profile should not start audio");
@@ -311,13 +322,14 @@ public final class UiProbe extends Instrumentation {
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View hit=find(g.getChildAt(i),value,byText);if(hit!=null)return hit;}}
         return null;
     }
+    private boolean isLayer(View v){return v instanceof SeekBar&&v.getContentDescription()!=null&&v.getContentDescription().toString().startsWith("Громкость: ");}
     private int sliderCount(View v){
-        int total=v instanceof SeekBar?1:0;
+        int total=isLayer(v)?1:0;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)total+=sliderCount(g.getChildAt(i));}
         return total;
     }
     private SeekBar firstSlider(View v){
-        if(v instanceof SeekBar)return (SeekBar)v;
+        if(isLayer(v))return (SeekBar)v;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){SeekBar hit=firstSlider(g.getChildAt(i));if(hit!=null)return hit;}}
         return null;
     }
