@@ -29,3 +29,10 @@
 - `res/raw/sleep_music.ogg`, `res/raw/wake_music.ogg`, `docs/music/`, `tools/render_music.py` — оригинальные музыкальные фоны, их происхождение и воспроизводимый рендер.
 - `tests/adversarial/`, `tests/ui-device/`, `tools/test-balance-axes.sh`, `tools/test-output-controls.sh`, `tools/check_packaged_audio.py` — дополнительные независимые проверки, в том числе тестовый Android instrumentation APK (не часть выпуска).
 - `docs/UPDATE-1.1-SPEC.md`, `docs/TEST-REPORT-1.1.md` — новые критерии и фактические результаты.
+
+## Добавления версии 1.3
+
+- `SleepArrangement.java`, `DeepSleepScore.java`, `SceneScore.java` — оригинальный медленный профиль B для сна, выбор с переходом 5 секунд и сохранение прежнего A.
+- `PlaybackService.java` и `MainActivity.java` — локальное сохранение выбора, доступные элементы на сцене и микшере, передача команды потоку существующего AudioTrack.
+- `ImmersionArt.java` и `ImmersionView.java` — абстрактные кинетические формы, 36-мс целевая частота с остановкой вне активного видимого состояния.
+- `tests/adversarial/v13/` — независимая воспроизводимая проверка; `tests/ui/ImmersionPreview.java` — хостовый рендер. `docs/UPDATE-1.3-SPEC.md`, `docs/TEST-REPORT-1.3.md` — спецификация и проверка.
