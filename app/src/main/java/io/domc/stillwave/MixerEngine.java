@@ -34,6 +34,7 @@ final class MixerEngine {
     private final Runnable[] timeouts=new Runnable[players.length];
     private Runnable opening;
     private int generation;
+    private long scoreSeed=System.nanoTime();
     private boolean active;
     MixerEngine(Context context,Failure failure,Runnable changed){
         this.context=context;this.failure=failure;this.changed=changed;
@@ -144,7 +145,7 @@ final class MixerEngine {
     private void renderScore(int i,float v){
         if(scores[i]==null&&v>0){
             final int request=generation;
-            scores[i]=new MusicStream(System.nanoTime(),i==MixProfile.WAKE_MUSIC,AndroidScoreOutput::new,()->main.post(()->{
+            scores[i]=new MusicStream(scoreSeed,i==MixProfile.WAKE_MUSIC,AndroidScoreOutput::new,()->main.post(()->{
                 if(request!=generation)return; // late error from a stopped session
                 scores[i]=null;
                 if(started[i])failure.failed(MixProfile.KEYS[i]);
@@ -160,7 +161,7 @@ final class MixerEngine {
         for(int i=0;i<players.length;i++)discardRecording(i,true);
     }
     void release(){
-        generation++;opening=null;active=false;
+        generation++;scoreSeed=System.nanoTime();opening=null;active=false;
         for(int i=0;i<scores.length;i++)if(scores[i]!=null){scores[i].close();scores[i]=null;started[i]=false;}
         for(int i=0;i<players.length;i++){discardRecording(i,false);position[i]=0;wanted[i]=false;}
     }
