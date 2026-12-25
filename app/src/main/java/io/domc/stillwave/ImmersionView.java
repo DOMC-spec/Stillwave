@@ -9,30 +9,41 @@ import android.graphics.Path;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.MotionEvent;
+import java.util.function.Supplier;
 
-/** Offline kinetic print driven by the live mix settings, not an audio waveform.
+/** Kinetic print driven by the live layer meter. No mic, audio effects or transport writes.
  * The activity owns accessible controls, transport and the window's fullscreen state. */
 final class ImmersionView extends View {
-    private static final long FRAME_MS=36; // 27.8 logical fps, actual display frames follow vsync
+    private static final long FRAME_MS=35; // 28.6 logical fps, actual display frames follow vsync
     private final ImmersionArt art=new ImmersionArt(MixProfile.KEYS);
     private final ImmersionArt.Motion motion=new ImmersionArt.Motion();
     private final CanvasInk ink=new CanvasInk();
+    private final int slop;
+    private Supplier<AudioVisualSignal.Frame> source;
     private long nextFrame;
-    private boolean active=true,attached,aggregateVisible,playing,frameQueued;
+    private boolean active=true,attached,aggregateVisible,playing,frameQueued,dragged;
+    private int pointer=-1;
+    private float downX,downY,originX,originY,clickX=.5f,clickY=.5f;
     private final Runnable frame=()->{
+        if(!frameQueued)return;
         frameQueued=false;
-        syncClock(SystemClock.uptimeMillis());
-        if(motion.running())invalidate();
+        if(eligible())invalidate();else freeze();
     };
 
     ImmersionView(Context context){
         super(context);
-        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        setClickable(false);setFocusable(false);
+        slop=ViewConfiguration.get(context).getScaledTouchSlop();
+        setClickable(true);setFocusable(true);
+        setContentDescription("Узор погружения. При воспроизведении нажатие вернёт узор в центр и создаст волну.");
+    }
+    void setSignalSource(Supplier<AudioVisualSignal.Frame> value){
+        if(source!=value){source=value;reconcile(true);}
     }
     void setPlayback(PlaybackService.State s){
         playing=s!=null&&s.playing&&!s.loading;
-        boolean changed=art.update(s==null?null:s.scene,s!=null&&s.waking,s==null?0:s.masterVolume,s==null?null:s.levels);
+        boolean changed=s!=null&&art.update(s.scene,s.waking,playing?s.masterVolume:0,s.levels,true);
         reconcile(changed);
     }
     void setNightMode(boolean enabled){reconcile(art.night(enabled));}
@@ -41,18 +52,69 @@ final class ImmersionView extends View {
     private boolean visibleNow(){
         return attached&&active&&aggregateVisible&&getWindowVisibility()==VISIBLE&&isShown();
     }
-    private boolean syncClock(long now){
-        boolean visible=visibleNow();
-        boolean changed=motion.update(now,visible,visible&&playing&&ValueAnimator.areAnimatorsEnabled(),playing,art.hasEnergy());
-        if(changed)nextFrame=0;
-        if(!motion.running()&&frameQueued){removeCallbacks(frame);frameQueued=false;}
-        return changed;
+    private boolean eligible(){return visibleNow()&&playing&&art.hasEnergy()&&source!=null&&ValueAnimator.areAnimatorsEnabled();}
+    private static boolean audible(AudioVisualSignal.Frame f){
+        return f!=null&&(f.rms>0||f.low>0||f.high>0||f.peak>0);
+    }
+    private void freeze(){
+        motion.update(0,false,false,false,false);
+        if(frameQueued){removeCallbacks(frame);frameQueued=false;}
+        nextFrame=0;cancelGesture();
     }
     private void reconcile(boolean pictureChanged){
         // Visibility can be dispatched from View construction before fields are initialized.
         if(motion==null)return;
-        boolean clockChanged=syncClock(SystemClock.uptimeMillis());
-        if((pictureChanged||clockChanged)&&visibleNow())invalidate();
+        if(!eligible())freeze();
+        else if(!motion.running()){
+            // MainActivity's regular visible transport snapshot also wakes a quiet print.
+            // No per-frame polling, scheduling or invalidations during an actual silent passage.
+            if(audible(source.get()))pictureChanged=true;
+        }
+        if(pictureChanged&&visibleNow()){prepareGradient();invalidate();}
+    }
+    private void cancelGesture(){
+        if(pointer>=0&&dragged)art.aim(originX,originY);
+        pointer=-1;dragged=false;
+    }
+    @Override public boolean onTouchEvent(MotionEvent e){
+        if(!eligible()||!motion.running()){cancelGesture();return false;}
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP){
+            cancelGesture();return true;
+        }
+        if(action==MotionEvent.ACTION_DOWN){
+            cancelGesture();pointer=e.getPointerId(0);downX=e.getX(0);downY=e.getY(0);
+            originX=art.targetX();originY=art.targetY();return true;
+        }
+        if(pointer<0)return false;
+        int idx=e.findPointerIndex(pointer);
+        if(idx<0){cancelGesture();return true;}
+        float x=e.getX(idx),y=e.getY(idx),dx=x-downX,dy=y-downY;
+        if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
+            dragged|=dx*dx+dy*dy>slop*slop;
+            if(dragged)art.aim(originX+dx*3/Math.max(1,getWidth()),originY+dy*3/Math.max(1,getHeight()));
+            if(action==MotionEvent.ACTION_UP){
+                pointer=-1;
+                if(!dragged){
+                    clickX=x/Math.max(1,getWidth());clickY=y/Math.max(1,getHeight());performClick();
+                }
+                dragged=false;
+            }
+        }
+        return true;
+    }
+    @Override public boolean performClick(){
+        if(!eligible()||!motion.running())return false;
+        super.performClick();
+        art.aim(0,0);art.ripple(clickX,clickY);
+        clickX=clickY=.5f;invalidate();return true;
+    }
+    private void prepareGradient(){
+        int w=getWidth(),h=getHeight();
+        if(ink!=null&&w>0&&h>0)ink.prepare(h/(Math.min(w,h)/360f),art.skyStop(0),art.skyStop(1),art.skyStop(2));
+    }
+    @Override protected void onSizeChanged(int x,int y,int oldX,int oldY){
+        super.onSizeChanged(x,y,oldX,oldY);prepareGradient();
     }
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();attached=true;
@@ -71,7 +133,11 @@ final class ImmersionView extends View {
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
         long now=SystemClock.uptimeMillis();
-        syncClock(now);
+        AudioVisualSignal.Frame meter=eligible()?source.get():null;
+        if(audible(meter)){
+            motion.update(now,true,true,true,true);
+            art.advance(motion.step(now),meter.rms,meter.low,meter.high,meter.peak);
+        }else freeze();
         int px=getWidth(),py=getHeight();
         // Framework-requested repaints can still paint the frozen picture while inactive.
         if(px<=0||py<=0)return;
@@ -79,7 +145,7 @@ final class ImmersionView extends View {
         int saved=canvas.save();
         ink.canvas=canvas;
         try{
-            canvas.scale(unit,unit);art.draw(ink,px/unit,py/unit,motion.seconds(now));
+            canvas.scale(unit,unit);art.draw(ink,px/unit,py/unit,motion.seconds());
         }finally{
             ink.canvas=null;canvas.restoreToCount(saved);
         }
@@ -103,11 +169,15 @@ final class ImmersionView extends View {
         private LinearGradient sky;
         private float height;
         CanvasInk(){p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
-        @Override public void sky(float w,float h,int top,int horizon,int bottom){
+        void prepare(float h,int top,int horizon,int bottom){
             if(sky==null||height!=h||stops[0]!=top||stops[1]!=horizon||stops[2]!=bottom){
                 stops[0]=top;stops[1]=horizon;stops[2]=bottom;height=h;
                 sky=new LinearGradient(0,0,0,h,stops,OFFSETS,Shader.TileMode.CLAMP);
             }
+        }
+        @Override public void sky(float w,float h,int top,int horizon,int bottom){
+            // Already prepared on layout/scene selection; fallback for direct/offscreen drawing.
+            prepare(h,top,horizon,bottom);
             p.setStyle(Paint.Style.FILL);p.setColor(0xffffffff);p.setShader(sky);
             canvas.drawRect(0,0,w,h,p);p.setShader(null);
         }
