@@ -21,11 +21,11 @@ public final class AlarmScheduler {
         AlarmManager a = manager(c);
         return a != null && (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms());
     }
-    public static void requestPermission(Activity a) {
-        if (Build.VERSION.SDK_INT < 31 || canSchedule(a)) return;
+    public static boolean requestPermission(Activity a) {
+        if (Build.VERSION.SDK_INT < 31 || canSchedule(a)) return true;
         try { a.startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.parse("package:" + a.getPackageName()))); }
-        catch (ActivityNotFoundException | SecurityException ignored) { /* UI checks again on resume. */ }
+                    Uri.parse("package:" + a.getPackageName()))); return true; }
+        catch (RuntimeException unavailable) { return false; }
     }
     private static PendingIntent operation(Context c, String token, int flags) {
         Intent i = new Intent(c, WakeAlarmReceiver.class).setAction(FIRE)
@@ -45,19 +45,28 @@ public final class AlarmScheduler {
                 || operation(c,token,PendingIntent.FLAG_NO_CREATE)==null) {
             cancel(c); return 0;
         }
+        // The system stops reporting an alarm when it starts delivering it. Do not clear
+        // the valid one-shot token here during the allowed late-delivery window.
+        if (at<=now) return 0;
+        AlarmManager.AlarmClockInfo earliest=manager(c).getNextAlarmClock();
+        if (!AlarmTime.registrationMayExist(at,earliest==null?0:earliest.getTriggerTime())) {
+            // Avoid canceling a delivery that became due while querying the system.
+            if (at>System.currentTimeMillis()) cancel(c);
+            return 0;
+        }
         return at;
     }
-    public static boolean schedule(Context c,int hour,int minute) { return schedule(c,hour,minute,"nature",.55f); }
-    public static synchronized boolean schedule(Context c,int hour,int minute,String scene,float gain) {
+    static synchronized boolean scheduleAt(Context c,AlarmTime.Preview preview,String scene,float gain) {
         if (!("focus".equals(scene)||"relax".equals(scene)||"sleep".equals(scene)||"nature".equals(scene)) || !(gain>0f && gain<=1f)) return false;
-        if (hour<0 || hour>23 || minute<0 || minute>59 || !canSchedule(c)) return false;
+        if (preview==null || !preview.confirmable(System.currentTimeMillis(),ZoneId.systemDefault()) || !canSchedule(c)) return false;
         SharedPreferences p=prefs(c); String prior=p.getString(TOKEN,null), token=UUID.randomUUID().toString();
-        long at=AlarmTime.next(System.currentTimeMillis(),ZoneId.systemDefault(),hour,minute);
+        long at=preview.at;
         Intent show=new Intent(c,MainActivity.class).setAction(Intent.ACTION_MAIN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent ui=PendingIntent.getActivity(c,2,show,FLAGS|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent fire=operation(c,token,PendingIntent.FLAG_UPDATE_CURRENT);
         try {
+            if (!preview.confirmable(System.currentTimeMillis(),ZoneId.systemDefault())) { fire.cancel(); return false; }
             manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at,ui),fire);
             if (!p.edit().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot(c)).putString("scene",scene).putFloat("gain",gain).commit()) {
                 drop(c,token); cancel(c); drop(c,prior); return false;

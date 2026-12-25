@@ -7,6 +7,18 @@ import java.util.List;
 /** Resolve a local clock selection into exactly one strictly future instant. */
 final class AlarmTime {
     private AlarmTime() {}
+    /** One immutable instant and timezone presented to the user. */
+    static final class Preview {
+        final long at;
+        final ZoneId zone;
+        private Preview(long at, ZoneId zone) { this.at=at; this.zone=zone; }
+        boolean confirmable(long now, ZoneId currentZone) {
+            return at>now && zone.equals(currentZone);
+        }
+    }
+    static Preview preview(long now, ZoneId zone, int hour, int minute) {
+        return new Preview(next(now,zone,hour,minute),zone);
+    }
     static long next(long nowMs, ZoneId zone, int hour, int minute) {
         LocalTime chosen = LocalTime.of(hour, minute);
         Instant now = Instant.ofEpochMilli(nowMs);
@@ -27,6 +39,10 @@ final class AlarmTime {
             }
         }
         throw new IllegalStateException("No future local clock occurrence");
+    }
+    /** System only reports the earliest alarm; an earlier unrelated alarm is inconclusive. */
+    static boolean registrationMayExist(long at,long earliestClock) {
+        return at>0 && earliestClock>0 && earliestClock<=at;
     }
     static boolean eligible(String saved, String received, long at, long now) {
         // Never start from an old/missing alarm, replay or a large forward clock jump.
