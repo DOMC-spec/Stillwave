@@ -40,6 +40,8 @@ public final class MainActivity extends Activity {
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
     private int appliedPalette;
     private BalanceMixerView balanceMixer;
+    private LinearLayout sleepPanel;private RadioGroup sleepChoices;
+    private RadioButton deepChoice,classicChoice;
     private PlaybackService renderedService;
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
@@ -141,6 +143,7 @@ public final class MainActivity extends Activity {
     private void build(){
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
+        sleepPanel=null;sleepChoices=null;deepChoice=classicChoice=null;
         selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
         scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(FULL,0,1f));
@@ -189,7 +192,7 @@ public final class MainActivity extends Activity {
             if(i%columns!=0)gap(choices,5);
             weight(choices,p,WR);
         }
-        gap(body,14);
+        gap(body,14);addSleepProfile();
         LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
         adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
         Part mixer=new Part(color(R.color.sw_surface),17,()->{scrollPositions[0]=scroll.getScrollY();sceneMixerExpanded=!sceneMixerExpanded;build();});pad(mixer,13,9);mixer.addView(new Glyph(this,"mix",color(R.color.sw_secondary)),lp(23,23));gap(mixer,10);weight(mixer,tx(sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер",15,color(R.color.sw_on_surface),true),WR);mixer.addView(new Glyph(this,"arrow",color(R.color.sw_muted)),lp(18,18));asButton(mixer,sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер и настроить уровни");add(body,mixer);
@@ -275,9 +278,39 @@ public final class MainActivity extends Activity {
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
         heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Белый шум, океан, музыка для сна и музыка пробуждения. Выбери баланс или настрой каждый слой точно.":"Ноль выключает слой. Генератор сна меняет музыку для сцен «Сон», «Фокус» и «Отдых».");
-        addMixerView();gap(body,12);transport(body);gap(body,18);
+        addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
+    }
+    private void addSleepProfile(){
+        sleepPanel=col();sleepPanel.setVisibility(View.GONE);
+        LinearLayout card=box(color(R.color.sw_surface),18);add(card,eyebrow("ПРОФИЛЬ МУЗЫКИ СНА"));gap(card,4);
+        add(card,tx("В глубоком профиле ноты появляются реже. В классическом мелодия меняется чаще.",14,color(R.color.sw_muted),false));
+        sleepChoices=new RadioGroup(this);sleepChoices.setOrientation(LinearLayout.VERTICAL);sleepChoices.setSaveEnabled(false);
+        deepChoice=profileChoice("Глубокий");classicChoice=profileChoice("Классический");
+        add(card,sleepChoices);add(sleepPanel,card);gap(sleepPanel,9);add(body,sleepPanel);
+        sleepChoices.setOnCheckedChangeListener((group,id)->{
+            if(syncing||service==null||group!=sleepChoices)return;
+            PlaybackService.State s=service.snapshot();
+            if(!s.waking&&"sleep".equals(s.scene)&&(id==deepChoice.getId()||id==classicChoice.getId()))
+                service.setDeepSleep(id==deepChoice.getId());
+        });
+    }
+    private RadioButton profileChoice(String title){
+        RadioButton choice=new RadioButton(this);choice.setId(View.generateViewId());choice.setSaveEnabled(false);
+        choice.setText(title);choice.setContentDescription("Профиль музыки сна: "+title);
+        choice.setTextSize(16);choice.setTextColor(color(R.color.sw_on_surface));choice.setMinHeight(d(48));
+        choice.setEnabled(false);sleepChoices.addView(choice,new RadioGroup.LayoutParams(FULL,WR));return choice;
+    }
+    private void refreshSleepProfile(PlaybackService.State s){
+        if(sleepPanel==null)return;
+        boolean enabled=s!=null&&!s.waking&&"sleep".equals(s.scene);
+        syncing=true;
+        sleepPanel.setVisibility(enabled?View.VISIBLE:View.GONE);
+        deepChoice.setEnabled(enabled);classicChoice.setEnabled(enabled);
+        if(!enabled){if(sleepChoices.getCheckedRadioButtonId()!=View.NO_ID)sleepChoices.clearCheck();}
+        else sleepChoices.check((s.deepSleep?deepChoice:classicChoice).getId());
+        syncing=false;
     }
     private void addMixerView(){
         boolean padMode=MixerPresentation.isPad(ui);
@@ -329,6 +362,7 @@ public final class MainActivity extends Activity {
     private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     private void refresh(){
         PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
+        refreshSleepProfile(s);
         if(immersion!=null)immersion.setPlayback(s);
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
