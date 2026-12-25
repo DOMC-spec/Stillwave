@@ -80,9 +80,11 @@ public final class ActivityMusicTest {
         return e/n;
     }
     static void changingCadence(){
+        // The four-on-the-floor detector belongs to unchanged A techno. Walk alternates kick
+        // and snap: its own waveform/acceleration tests are in HybridActivityTest.
         // Follow energy in the rendered waveform while requesting 60 -> 120, midway
         // through a beat. This checks preserved phase, a gradual acceleration, and settle.
-        SceneScore s=score(182,"walk",false);s.activity(1,false,60);
+        SceneScore s=score(182,"focus",false);s.activity(1,false,60);
         short[] warm=new short[2*3*RATE];s.render(warm,3*RATE);
         int prefix=RATE/4;s.render(warm,prefix);s.activity(1,false,120);
         short[] y=new short[2*15*RATE];s.render(y,15*RATE);

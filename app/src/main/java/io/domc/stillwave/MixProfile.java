@@ -50,6 +50,12 @@ final class MixProfile {
         }
         return false;
     }
+    /** Replace a program's underlying arrangement without releasing user fader overrides. */
+    void arrangement(String id,float[] value){
+        if(value.length!=KEYS.length)throw new IllegalArgumentException("Invalid arrangement size");
+        for(float v:value)if(!valid(v))throw new IllegalArgumentException("Invalid arrangement level");
+        scene=id;base=value.clone();environmentTotal=Float.NaN;
+    }
     /** Only the two live scores implement the wake soundtrack control. Explicit recorded layers stay selected. */
     boolean useWake(String id,float[] custom,float wakeMusic){
         if(!valid(wakeMusic)||"walk".equals(id))return false;
@@ -140,10 +146,13 @@ final class MixProfile {
         float[] out=base.clone();for(int i=0;i<out.length;i++)if(!Float.isNaN(manual[i]))out[i]=manual[i];
         return out;
     }
+    boolean manual(int layer){return !Float.isNaN(manual[layer]);}
+    float level(int i,int hour){
+        return manual(i)?manual[i]:Math.min(1,base[i]*(adaptive&&i<ADAPT[0].length?ADAPT[daypart(hour)][i]:1));
+    }
     float[] levels(int hour){
         float[] out=new float[KEYS.length];
-        for(int i=0;i<out.length;i++)out[i]=Float.isNaN(manual[i])?
-            Math.min(1,base[i]*(adaptive&&i<ADAPT[0].length?ADAPT[daypart(hour)][i]:1)):manual[i];
+        for(int i=0;i<out.length;i++)out[i]=level(i,hour);
         return out;
     }
     float[] gains(int hour,boolean[] available){

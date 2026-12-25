@@ -21,7 +21,13 @@ public final class MainActivity extends Activity {
     private static final String[] IDS={"focus","relax","sleep","nature","walk"}, NAMES={"Фокус","Отдых","Сон","Природа","Прогулка"};
     // A walking profile must never enter the alarm selector or its transport.
     private static final String[] ALARM_IDS={"focus","relax","sleep","nature"}, ALARM_NAMES=Arrays.copyOf(NAMES,ALARM_IDS.length);
-    private static final int STEP_REQUEST=2401;
+    private static final int STEP_REQUEST=2401,AUTO_STEP_REQUEST=2402;
+    private static final String FAVORITES_KEY="favorite_scenes_v1";
+    private FavoriteScenes favorites;
+    private boolean autoPermissionPending,autoPermissionGranted;
+    private Part bookmark,autoButton,scenarioButton;
+    private TextView whyAuto;
+    private final ArrayList<View> sessionActions=new ArrayList<>();
     private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Лесной пейзаж, не выходя из дома.","Мягкий бит в твоём темпе."};
     private static final String[] LAYERS=PlaybackService.KEYS;
     private static final int[] BALANCE_LAYERS={MixProfile.WHITE_NOISE,MixProfile.OCEAN,MixProfile.SLEEP_MUSIC,MixProfile.WAKE_MUSIC};
@@ -38,7 +44,7 @@ public final class MainActivity extends Activity {
     private LinearLayout root,body,nav; private ScrollView scroll;
     private TextView sceneName,sceneSub,sceneNo,badge,sessionStatus,adaptCaption,timerLabel,alarmLabel,playText,errorText;
     private Glyph playIcon; private Part playPart,stopPart;private WaveArt art; private Switch adapt;
-    private boolean syncing,sceneMixerExpanded;
+    private boolean syncing;
     private long checkedAlarmAt=-10_000L,cachedAlarmAt;
     private final Part[] modeParts=new Part[IDS.length];private final TextView[] modeLabels=new TextView[IDS.length];private final Glyph[] modeIcons=new Glyph[IDS.length];
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
@@ -88,9 +94,11 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
+        favorites=new FavoriteScenes(ui.getAll().get(FAVORITES_KEY));
+        if(state!=null){autoPermissionPending=state.getBoolean("autoPending");autoPermissionGranted=state.getBoolean("autoGrant");}
         stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
         if(state!=null){exactBalanceExpanded=state.getBoolean("exactBalanceExpanded");optIn.pending=state.getBoolean("stepPrompt");optIn.granted=state.getBoolean("applyStepGrant");optIn.revision=state.getLong("stepRevision");
-            sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
+            sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         getWindow().setStatusBarColor(0x00000000);getWindow().setNavigationBarColor(0x00000000);
@@ -110,8 +118,8 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
-    @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);}
+    @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
     private int paletteSignature(){
@@ -165,6 +173,7 @@ public final class MainActivity extends Activity {
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         if(sceneBalance!=null)sceneBalance.disable();
         sceneBalance=null;exactBalanceButton=null;
+        bookmark=autoButton=scenarioButton=null;whyAuto=null;sessionActions.clear();
         immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         sleepPanel=null;sleepChoices=null;deepChoice=classicChoice=null;
         activityPanel=walkPanel=null;activityTitle=rhythmLabel=manualLabel=cadenceNote=musicHint=null;
@@ -198,13 +207,19 @@ public final class MainActivity extends Activity {
         LinearLayout hero=col();hero.setBackground(shape(color(R.color.sw_surface),26));hero.setClipToOutline(true);
         FrameLayout top=new FrameLayout(this);art=new WaveArt(this);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
         sceneNo=tx("01  /  05",11,color(R.color.sw_on_surface),true);sceneNo.setLetterSpacing(.1f);sceneNo.setBackground(shape(color(R.color.sw_background),12));pad(sceneNo,10,5);FrameLayout.LayoutParams no=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);no.setMargins(d(14),d(13),0,0);top.addView(sceneNo,no);
+        bookmark=iconButton("saved","В избранное",color(R.color.sw_surface),color(R.color.sw_on_surface),this::toggleFavorite);
+        FrameLayout.LayoutParams star=new FrameLayout.LayoutParams(d(48),d(48),Gravity.TOP|Gravity.END);
+        star.setMargins(d(10),d(10),d(10),0);top.addView(bookmark,star);
         hero.addView(top,lp(FULL,getResources().getConfiguration().screenHeightDp<540?100:139));
         LinearLayout feet=col();pad(feet,17,13);LinearLayout h=row();sceneName=tx("Фокус",34,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.045f);weight(h,sceneName,WR);
         badge=tx("Пауза",12,color(R.color.sw_secondary),true);badge.setBackground(shape(color(R.color.sw_selected_surface),12));pad(badge,10,5);h.addView(badge);add(feet,h);gap(feet,4);
         sceneSub=tx(LINES[0],14,color(R.color.sw_muted),false);add(feet,sceneSub);add(hero,feet);add(body,hero);gap(body,13);
         transport(body);gap(body,7);
+        LinearLayout shortcuts=adaptiveRow();
+        addShortcut(shortcuts,wordButton("Моя коллекция",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::showCollection));
         immersionEntry=wordButton("Погружение",color(R.color.sw_surface_high),color(R.color.sw_secondary),this::showImmersion);
-        add(body,immersionEntry);gap(body,16);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
+        addShortcut(shortcuts,immersionEntry);add(body,shortcuts);
+        gap(body,15);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
         LinearLayout choices=null;int columns=sceneColumns();
         for(int i=0;i<IDS.length;i++){
             if(i%columns==0){choices=row();choices.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choices);}
@@ -218,12 +233,27 @@ public final class MainActivity extends Activity {
             if(i%columns!=0)gap(choices,5);
             weight(choices,p,WR);
         }
-        gap(body,14);addActivityProfile();addSleepProfile();
-        LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
-        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
-        Part mixer=new Part(color(R.color.sw_surface),17,()->{scrollPositions[0]=scroll.getScrollY();sceneMixerExpanded=!sceneMixerExpanded;build();});pad(mixer,13,9);mixer.addView(new Glyph(this,"mix",color(R.color.sw_secondary)),lp(23,23));gap(mixer,10);weight(mixer,tx(sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер",15,color(R.color.sw_on_surface),true),WR);mixer.addView(new Glyph(this,"arrow",color(R.color.sw_muted)),lp(18,18));asButton(mixer,sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер и настроить уровни");add(body,mixer);
-        if(sceneMixerExpanded){gap(body,6);addMixerView();gap(body,6);add(body,wordButton("Мои сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));}
+        gap(body,9);LinearLayout modes=adaptiveRow();
+        autoButton=wordButton("Авто",color(R.color.sw_surface),color(R.color.sw_secondary),()->withService(this::autoDialog));
+        addShortcut(modes,autoButton);
+        scenarioButton=wordButton("Сценарии",color(R.color.sw_surface),color(R.color.sw_on_surface),()->withService(this::scenarioPicker));
+        sessionActions.add(scenarioButton);addShortcut(modes,scenarioButton);add(body,modes);
+        whyAuto=tx("",14,color(R.color.sw_secondary),false);gap(body,5);add(body,whyAuto);
         gap(body,10);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
+    }
+    private LinearLayout adaptiveRow(){
+        return getResources().getConfiguration().screenWidthDp<320||getResources().getConfiguration().fontScale>1.3f?col():row();
+    }
+    private void addShortcut(LinearLayout group,View action){
+        if(group.getChildCount()>0)gap(group,6);
+        if(group.getOrientation()==LinearLayout.HORIZONTAL)weight(group,action,WR);else add(group,action);
+    }
+    private void toggleFavorite(){
+        if(service==null)return;
+        PlaybackService.State state=service.snapshot();if(state.waking)return;
+        favorites.toggle(state.scene);ui.edit().putStringSet(FAVORITES_KEY,new HashSet<>(favorites.list())).apply();
+        refresh();
+        bookmark.announceForAccessibility(favorites.contains(state.scene)?"Сцена в избранном":"Сцена убрана из избранного");
     }
     /** Full-screen visual overlay. Playback, audio focus, brightness and screen timeout belong to their owners. */
     private void showImmersion(){
@@ -309,8 +339,12 @@ public final class MainActivity extends Activity {
     private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,color(R.color.sw_on_surface),true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,15);}
     private void mixerPage(){
         heading("СТУДИЯ  /  02","Микшер",MixerPresentation.isPad(ui)?"Горизонталь и вертикаль управляют характером фона и музыкой выбранной сцены.":"Открой категорию или оставь только включённые слои. Ноль выключает звук отдельного слоя.");
-        addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,18);
-        add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
+        LinearLayout collection=adaptiveRow();
+        addShortcut(collection,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));
+        addShortcut(collection,wordButton("Моя коллекция",color(R.color.sw_surface),color(R.color.sw_secondary),this::showCollection));
+        add(body,collection);gap(body,10);addActivityProfile();addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,12);
+        LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
+        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
     private static boolean walk(PlaybackService.State s){return s!=null&&!s.waking&&"walk".equals(s.scene);}
@@ -352,6 +386,13 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
         super.onRequestPermissionsResult(code,names,results);
+        if(code==AUTO_STEP_REQUEST){
+            if(!autoPermissionPending)return;
+            autoPermissionPending=false;
+            autoPermissionGranted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
+            if(!autoPermissionGranted)toast("Без доступа к шагам Авто учитывает только другие выбранные признаки.");
+            refresh();return;
+        }
         if(code!=STEP_REQUEST)return;
         boolean granted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
         if(!optIn.result(granted))return;
@@ -529,16 +570,18 @@ public final class MainActivity extends Activity {
                 "Все слои выключены. Сними фильтр, чтобы добавить звук.":"Включено слоёв: "+allActive+" из "+LAYERS.length);
     }
     private void timersPage(){
-        heading("СТУДИЯ  /  03","Таймеры","На паузе отсчёт замрёт. Таймер сна и Pomodoro заменяют друг друга.");
+        heading("СТУДИЯ  /  03","Таймеры","Сценарий, таймер сна и Pomodoro работают по одному. Пауза останавливает отсчёт.");
         LinearLayout info=box(color(R.color.sw_selected_surface),20);add(info,eyebrow("ТЕКУЩАЯ СЕССИЯ"));gap(info,7);timerLabel=tx("Без таймера",21,color(R.color.sw_on_surface),true);add(info,timerLabel);gap(info,11);transport(info);add(body,info);gap(body,11);
+        scenarioButton=wordButton("Сценарии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(this::scenarioPicker));
+        sessionActions.add(scenarioButton);add(body,scenarioButton);gap(body,8);
         toolCard("Таймер сна","От 5 минут до 2 часов. В конце звук плавно стихнет.","Задать длительность",this::sleepDialog);
         toolCard("Pomodoro","Чередует сцены «Фокус» и «Отдых». По умолчанию 25 и 5 минут.","Настроить цикл",this::pomoDialog);
-        add(body,wordButton("Снять таймер сессии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(()->service.clearTimers())));gap(body,17);
+        Part clear=wordButton("Снять таймер сессии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(()->{if(service.snapshot().scenario!=null)service.cancelScenario();else service.clearTimers();}));sessionActions.add(clear);add(body,clear);gap(body,17);
         LinearLayout wake=box(color(R.color.sw_surface),20);add(wake,eyebrow("ПРОБУЖДЕНИЕ"));gap(wake,5);add(wake,tx("Мягкий будильник",21,color(R.color.sw_on_surface),true));gap(wake,4);
-        add(wake,tx("Один раз включит выбранную сцену и музыку пробуждения с плавным нарастанием. Генератор пробуждения можно выключить отдельно. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,color(R.color.sw_muted),false));gap(wake,8);
+        add(wake,tx("Один раз, в выбранное время. Можно добавить тихий рассвет за 5 минут и отдельно включить «Сон» на ночь. Используется громкость медиа. Для важного подъёма поставь запасной будильник в системных «Часах».",14,color(R.color.sw_muted),false));gap(wake,8);
         alarmLabel=tx("",14,color(R.color.sw_secondary),true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",color(R.color.sw_surface),color(R.color.sw_muted),()->{AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}));add(body,wake);
     }
-    private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(color(R.color.sw_surface),20);add(item,tx(title,20,color(R.color.sw_on_surface),true));gap(item,4);add(item,tx(desc,14,color(R.color.sw_muted),false));gap(item,10);add(item,wordButton(action,color(R.color.sw_surface_high),color(R.color.sw_on_surface),r));add(body,item);gap(body,9);}
+    private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(color(R.color.sw_surface),20);add(item,tx(title,20,color(R.color.sw_on_surface),true));gap(item,4);add(item,tx(desc,14,color(R.color.sw_muted),false));gap(item,10);Part b=wordButton(action,color(R.color.sw_surface_high),color(R.color.sw_on_surface),r);sessionActions.add(b);add(item,b);add(body,item);gap(body,9);}
     private void withService(Runnable act){if(service==null){toast("Проигрыватель ещё подключается");return;}act.run();refresh();}
     private int index(){return sceneIndex(service==null?null:service.snapshot().scene);}
     private int sceneIndex(String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return i;return 0;}
@@ -552,7 +595,20 @@ public final class MainActivity extends Activity {
         if(s!=null&&optIn.granted&&optIn.consume(walk(s),s.mixRevision,hasStepPermission())){
             service.setWalkSync(true);s=service.snapshot();
         }
+        if(s!=null&&autoPermissionGranted){
+            autoPermissionGranted=false;
+            if(s.smartAuto&&!s.waking&&hasStepPermission()&&!service.setAutoMovement(true))toast("Датчик шагов недоступен.");
+            s=service.snapshot();
+        }
         refreshActivityProfile(s);refreshSleepProfile(s);
+        for(View action:sessionActions)action.setEnabled(s!=null&&!s.waking);
+        if(autoButton!=null){autoButton.setEnabled(s!=null&&!s.waking);String label=s!=null&&s.smartAuto?"Авто · вкл.":"Авто";
+            text((TextView)autoButton.getChildAt(0),label);if(!label.contentEquals(autoButton.getContentDescription()))autoButton.setContentDescription(label);}
+        if(whyAuto!=null){boolean show=s!=null&&s.smartAuto;whyAuto.setVisibility(show?View.VISIBLE:View.GONE);if(show)text(whyAuto,"Почему эта сцена: "+s.autoReason);}
+        if(bookmark!=null){boolean favorite=s!=null&&favorites.contains(s.scene);bookmark.setSelected(favorite);bookmark.setEnabled(s!=null&&!s.waking);
+            String label=(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[s==null?0:sceneIndex(s.scene)];
+            if(!label.contentEquals(bookmark.getContentDescription()))bookmark.setContentDescription(label);
+            ((Glyph)bookmark.getChildAt(0)).change(favorite?"saved-fill":"saved",color(favorite?R.color.sw_secondary:R.color.sw_on_surface));}
         if(immersion!=null){
             immersion.setPlayback(s);
             if(playing&&!immersionWasPlaying)gestureHintUntil=SystemClock.elapsedRealtime()+7000;
@@ -563,7 +619,9 @@ public final class MainActivity extends Activity {
         }
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
+        if(s!=null&&s.scenario!=null)timer=s.scenario.label+" · "+s.scenarioPhase+" · "+duration(s.scenarioRemainingMs)+(playing?"":" · пауза");
         if(art!=null){art.update(n,playing&&visible&&immersion==null);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  %02d",n+1,IDS.length));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
+        if(modeParts[0]!=null)for(Part part:modeParts)part.setEnabled(s!=null&&!s.waking);
         if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<IDS.length;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
@@ -592,8 +650,9 @@ public final class MainActivity extends Activity {
             if(exact&&s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
             else balanceMixer.setEditingEnabled(false);
         }
+        if(s!=null&&s.waking)timer=(s.dawning?"Рассвет · до сигнала ":"Пробуждение · до тишины ")+duration(s.wakeRemainingMs);
         long alarm=nextAlarm();boolean mutedMaster=s!=null&&s.masterVolume==0f;
-        text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):"Нет предстоящего будильника");
+        text(alarmLabel,alarm>0?"Сигнал: "+alarmClock(alarm)+(AlarmScheduler.hasDawn(this)?" · рассвет с "+alarmClock(alarm-AlarmTime.LEAD):"")+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):"Нет предстоящего будильника");
         if(timerLabel!=null)text(timerLabel,timer);
         if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm)+(mutedMaster?" (без звука)":"");if(mutedMaster&&playing)st+=(st.isEmpty()?"":"  ·  ")+"Общая громкость 0%";text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(errorText!=null){String error=s==null?"":s.error;errorText.setVisibility(error==null||error.isEmpty()?View.GONE:View.VISIBLE);if(error!=null&&!error.isEmpty())text(errorText,error);}
@@ -604,15 +663,17 @@ public final class MainActivity extends Activity {
     private ScrollView scrollForm(View form){ScrollView sc=new ScrollView(this);sc.addView(form);return sc;}
     private NumberPicker picker(int min,int max,int value){NumberPicker p=new NumberPicker(this);p.setMinValue(min);p.setMaxValue(max);p.setValue(Math.max(min,Math.min(max,value)));p.setWrapSelectorWheel(false);return p;}
     private void sleepDialog(){
+        if(service==null||service.snapshot().waking)return;
         LinearLayout f=fields();add(f,tx("Минуты до остановки",15,color(R.color.sw_muted),false));NumberPicker p=picker(5,120,ui.getInt("sleepMinutes",30));p.setContentDescription("Длительность таймера сна в минутах");f.addView(p,lp(FULL,130));
         add(f,tx("Отсчёт идёт, пока играет звук.",13,color(R.color.sw_muted),false));
-        dialog("Таймер сна").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,b)->withService(()->{p.clearFocus();int m=p.getValue();service.setSleepTimer(m);ui.edit().putInt("sleepMinutes",m).apply();toast("Сон через "+m+" мин воспроизведения");})).show();
+        dialog("Таймер сна").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,b)->withService(()->{if(service.snapshot().waking)return;p.clearFocus();int m=p.getValue();service.setSleepTimer(m);ui.edit().putInt("sleepMinutes",m).apply();toast("Сон через "+m+" мин воспроизведения");})).show();
     }
     private void pomoDialog(){
+        if(service==null||service.snapshot().waking)return;
         LinearLayout f=fields(),r=row(),w=col(),b=col();add(w,tx("Работа, мин",15,color(R.color.sw_on_surface),true));add(b,tx("Отдых, мин",15,color(R.color.sw_on_surface),true));
         NumberPicker wp=picker(1,120,ui.getInt("work",25)),bp=picker(1,60,ui.getInt("break",5));wp.setContentDescription("Минуты работы");bp.setContentDescription("Минуты отдыха");w.addView(wp,lp(FULL,128));b.addView(bp,lp(FULL,128));weight(r,w,WR);gap(r,12);weight(r,b,WR);add(f,r);
         add(f,tx("Цикл повторяется до остановки. Если звук на паузе, нажми «Слушать».",13,color(R.color.sw_muted),false));
-        dialog("Цикл Pomodoro").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,z)->withService(()->{wp.clearFocus();bp.clearFocus();int wm=wp.getValue(),bm=bp.getValue();service.setPomodoro(wm,bm);ui.edit().putInt("work",wm).putInt("break",bm).apply();toast("Pomodoro: "+wm+" / "+bm+" мин");})).show();
+        dialog("Цикл Pomodoro").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,z)->withService(()->{if(service.snapshot().waking)return;wp.clearFocus();bp.clearFocus();int wm=wp.getValue(),bm=bp.getValue();service.setPomodoro(wm,bm);ui.edit().putInt("work",wm).putInt("break",bm).apply();toast("Pomodoro: "+wm+" / "+bm+" мин");})).show();
     }
     private void alarmDialog(){
         if(!AlarmScheduler.canSchedule(this)){
@@ -629,32 +690,166 @@ public final class MainActivity extends Activity {
         SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость генератора пробуждения");music.setMax(100);
         music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Генератор пробуждения: "+music.getProgress()+"%");
         music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Генератор пробуждения: выкл.":"Генератор пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
+        gap(f,10);Switch dawn=styledSwitch("Рассвет за 5 минут");dawn.setText("Рассвет за 5 минут");
+        dawn.setChecked(ui.getBoolean("alarmDawn",false));add(f,dawn);
         final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
-        TextView planned=tx(alarmPreviewText(preview[0],false),14,color(R.color.sw_muted),false);add(f,planned);
+        TextView planned=tx(alarmPreviewText(preview[0],dawn.isChecked(),false),14,color(R.color.sw_muted),false);add(f,planned);
+        dawn.setOnCheckedChangeListener((btn,on)->text(planned,alarmPreviewText(preview[0],on,false)));
         AlertDialog confirm=dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",null).create();
         confirm.setOnShowListener(x->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
                 preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
-                text(planned,alarmPreviewText(preview[0],true));return;
+                text(planned,alarmPreviewText(preview[0],dawn.isChecked(),true));return;
             }
             if(service==null){text(planned,"Проигрыватель ещё подключается. Попробуй снова.");return;}
             if(service.snapshot().masterVolume==0f){text(planned,"Общая громкость Stillwave 0%. Подними её в настройках, чтобы будильник было слышно.");return;}
             int id=scenes.getSelectedItemPosition(),targetGain=gain.getProgress();
             if(id<0||id>=ALARM_IDS.length){toast("Выбери сцену пробуждения");return;}
-            if(AlarmScheduler.scheduleAt(this,preview[0],ALARM_IDS[id],targetGain/100f,music.getProgress()/100f)){
-                ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music.getProgress()).apply();
-                confirm.dismiss();alarmChanged();toast("Будильник установлен: "+alarmClock(preview[0].at));
+            if(AlarmScheduler.scheduleAt(this,preview[0],ALARM_IDS[id],targetGain/100f,music.getProgress()/100f,dawn.isChecked())){
+                ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music.getProgress()).putBoolean("alarmDawn",dawn.isChecked()).apply();
+                confirm.dismiss();alarmChanged();
+                if(AlarmScheduler.hasDawn(this))offerNight(preview[0].at);
+                else toast("Будильник установлен: "+alarmClock(preview[0].at)+(dawn.isChecked()?". Уже меньше 5 минут: без рассвета.":""));
             }else if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
                 preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
-                text(planned,alarmPreviewText(preview[0],true));
+                text(planned,alarmPreviewText(preview[0],dawn.isChecked(),true));
             }else{toast("Не удалось поставить будильник. Проверь разрешение.");alarmChanged();}
         }));confirm.show();
     }
-    private String alarmPreviewText(AlarmTime.Preview p,boolean updated){
-        String date=java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm",new Locale("ru","RU"))
-                .format(java.time.Instant.ofEpochMilli(p.at).atZone(p.zone));
-        return (updated?"Время или часовой пояс изменились. Подтверди новый план ещё раз.\n":"")+"План: "+date+", один раз. После перезагрузки установи его заново. Системная громкость не меняется.";
+    private void offerNight(long at){
+        dialog("Будильник установлен: "+alarmClock(at))
+            .setMessage("Рассвет начнётся в "+alarmClock(at-AlarmTime.LEAD)+". Android может показать его как ближайший будильник, но время подъёма не изменилось. До рассвета приложение не запустит звук само. Если хочешь ночной фон, включи сцену «Сон» сейчас: она заменит текущий микс и таймер и плавно стихнет перед рассветом. Пауза ночью выключит фон, но оставит утренний будильник.")
+            .setNegativeButton("Только будильник",null)
+            .setPositiveButton("Включить «Сон»",(a,b)->{
+                if(service==null||!service.startNightUntilDawn(at))toast("Ночной фон не включён. Проверь время и громкость.");
+                else refresh();
+            }).show();
     }
+    private String alarmPreviewText(AlarmTime.Preview p,boolean dawn,boolean updated){
+        String plan="Сигнал: "+alarmClock(p.at)+", один раз.";
+        if(dawn)plan+=p.at-AlarmTime.LEAD>System.currentTimeMillis()?" Тихий рассвет с "+alarmClock(p.at-AlarmTime.LEAD)+". Пауза во время рассвета отменяет и сигнал.":" До сигнала меньше 5 минут: прозвучит только основной будильник.";
+        return (updated?"Время или часовой пояс изменились. Подтверди новый план ещё раз.\n":"")+plan
+            +" После перезагрузки установи заново. Громкость медиа не меняется. Для важного подъёма используй и системные «Часы».";
+    }
+    /** Quick starts don't copy or migrate the existing named-mix preference file. */
+    private void showCollection(){
+        List<String> rows=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        Runnable save=this::saveDialog,manage=this::collectionDialog;
+        for(String id:favorites.list()){
+            rows.add("Избранное · "+NAMES[sceneIndex(id)]);actions.add(()->withService(()->{
+                if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}
+                service.selectScene(id);service.play();
+            }));
+        }
+        Map<String,?> all=mixes.getAll();List<String> names=new ArrayList<>(all.keySet());
+        Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
+        for(String name:names){
+            MixPreset mix=MixPreset.parse(all.get(name));if(mix==null)continue;
+            rows.add("Мой микс · "+name);actions.add(()->withService(()->{
+                if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}
+                service.applyMix(mix.scene,mix.levels);service.play();
+            }));
+        }
+        rows.add("Сохранить текущий микс");actions.add(save);
+        if(!names.isEmpty()){rows.add("Управление миксами");actions.add(manage);}
+        AlertDialog.Builder list=dialog("Моя коллекция");
+        LinearLayout content=fields();
+        add(content,tx(favorites.list().isEmpty()&&names.isEmpty()?"Пока пусто. Добавь сцену закладкой на главном экране или сохрани свой микс.":"Нажми на избранную сцену или микс, чтобы слушать.",14,color(R.color.sw_muted),false));
+        // A virtualized list keeps a large existing collection cheap to open and fully scrollable.
+        ListView options=new ListView(this);options.setContentDescription("Избранные сцены и сохранённые миксы");
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows){
+            @Override public View getView(int position,View recycled,ViewGroup parent){
+                TextView label=recycled instanceof TextView?(TextView)recycled:tx("",16,color(R.color.sw_on_surface),false);
+                label.setText(getItem(position));label.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+                label.setMinHeight(d(52));pad(label,20,10);label.setLayoutParams(new AbsListView.LayoutParams(FULL,WR));
+                return label;
+            }
+        };
+        options.addHeaderView(content,null,false);options.setAdapter(adapter);
+        AlertDialog sheet=list.setView(options).setNegativeButton("Закрыть",null).create();
+        options.setOnItemClickListener((parent,v,position,id)->{
+            int i=position-options.getHeaderViewsCount();if(i<0||i>=actions.size())return;
+            sheet.dismiss();actions.get(i).run();
+        });
+        sheet.show();
+    }
+    private void scenarioPicker(){
+        if(service==null||service.snapshot().waking)return;
+        ScenarioPlan[] plans=ScenarioPlan.values();String[] labels=new String[plans.length];
+        for(int i=0;i<plans.length;i++)labels[i]=plans[i].label+" · "+plans[i].defaultMinutes+" мин";
+        AlertDialog.Builder list=dialog("Сценарии").setItems(labels,(a,i)->scenarioDialog(plans[i])).setNegativeButton("Закрыть",null);
+        if(service.snapshot().scenario!=null)list.setNeutralButton("Снять сценарий",(a,i)->withService(()->{if(!service.snapshot().waking)service.cancelScenario();}));
+        list.show();
+    }
+    private void scenarioDialog(ScenarioPlan plan){
+        if(service==null||service.snapshot().waking)return;
+        LinearLayout form=fields();add(form,tx("Сколько минут слушать?",17,color(R.color.sw_on_surface),true));
+        NumberPicker minutes=picker(1,120,plan.defaultMinutes);minutes.setContentDescription("Длительность сценария в минутах");
+        form.addView(minutes,lp(FULL,130));
+        add(form,tx("Сценарий заменит таймер сессии. Пауза остановит отсчёт, а в конце звук плавно стихнет.",14,color(R.color.sw_muted),false));
+        dialog(plan.label).setView(scrollForm(form)).setNegativeButton("Отмена",null).setPositiveButton("Начать",(a,i)->withService(()->{
+            if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}
+            minutes.clearFocus();service.setScenario(plan,minutes.getValue());service.play();
+        })).show();
+    }
+    private String clockMinute(int value){return String.format(Locale.ROOT,"%02d:%02d",value/60,value%60);}
+    private Part timeField(String label,int[] schedule,int i){
+        Part btn=wordButton(label+" · "+clockMinute(schedule[i]),color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{});
+        btn.setOnClickListener(v->{
+            TimePickerDialog pick=new TimePickerDialog(this,(view,h,m)->{
+                schedule[i]=h*60+m;String title=label+" · "+clockMinute(schedule[i]);text((TextView)btn.getChildAt(0),title);btn.setContentDescription(title);
+            },schedule[i]/60,schedule[i]%60,true);pick.setTitle(label);pick.show();
+        });
+        return btn;
+    }
+    private void autoDialog(){
+        PlaybackService.State state=service==null?null:service.snapshot();if(state==null||state.waking)return;
+        LinearLayout form=fields();Switch enabled=styledSwitch("Автоматический выбор сцены");enabled.setText("Автоматический выбор сцены");enabled.setChecked(state.smartAuto);add(form,enabled);
+        add(form,tx("По местному времени Stillwave выберет фон для дня, отдыха или сна. Кнопка «Слушать» остаётся за тобой. Выбор сцены вручную выключает Авто.",14,color(R.color.sw_muted),false));
+        gap(form,14);add(form,eyebrow("МОЙ РЕЖИМ"));gap(form,5);
+        int[] schedule={state.bedtimeMinute,state.wakeMinute};
+        LinearLayout times=adaptiveRow();addShortcut(times,timeField("Ложусь",schedule,0));addShortcut(times,timeField("Встаю",schedule,1));add(form,times);
+        gap(form,4);add(form,tx("Расписание меняет фон, но не ставит будильник.",13,color(R.color.sw_muted),false));
+        gap(form,12);Switch light=styledSwitch("Учитывать освещение");light.setText("Учитывать освещение");light.setChecked(state.autoLight);light.setEnabled(state.autoLightAvailable||state.autoLight);add(form,light);
+        if(!state.autoLightAvailable)add(form,tx("Датчик освещения недоступен. Авто может работать по расписанию.",13,color(R.color.sw_muted),false));
+        Switch movement=styledSwitch("Учитывать шаги");movement.setText("Учитывать шаги");movement.setChecked(state.autoMovement);movement.setEnabled(!autoPermissionPending&&(state.autoMovement||stepHardware||state.stepAvailable));add(form,movement);
+        boolean canLight=state.autoLightAvailable||state.autoLight,canMove=state.autoMovement||stepHardware||state.stepAvailable;
+        if(!canMove)add(form,tx("Датчик шагов не найден. Авто работает и без него.",13,color(R.color.sw_muted),false));
+        Runnable sensors=()->{light.setEnabled(enabled.isChecked()&&canLight);movement.setEnabled(enabled.isChecked()&&canMove&&!autoPermissionPending);};
+        sensors.run();enabled.setOnCheckedChangeListener((btn,on)->sensors.run());
+        add(form,tx("Датчики необязательны. Без GPS, микрофона и записи маршрута.",13,color(R.color.sw_muted),false));
+        AlertDialog dlg=dialog("Авто").setView(scrollForm(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dlg.setOnShowListener(x->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(schedule[0]==schedule[1]){toast("Укажи разное время сна и подъёма");return;}
+            if(service==null||service.snapshot().waking){dlg.dismiss();toast("Настройки не изменены");return;}
+            boolean on=enabled.isChecked(),track=movement.isChecked();
+            service.setAutoSchedule(schedule[0],schedule[1]);service.setAutoLight(light.isChecked());
+            service.setSmartAuto(on);dlg.dismiss();
+            if(!track)service.setAutoMovement(false);
+            else if(on&&hasStepPermission()){if(!service.setAutoMovement(true))toast("Датчик шагов недоступен.");}
+            else if(on&&!autoPermissionPending){autoPermissionPending=true;requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},AUTO_STEP_REQUEST);}
+            refresh();
+        }));dlg.show();
+    }
+    private void statsDialog(){
+        if(service==null)return;LinearLayout form=fields();
+        Switch collect=styledSwitch("Считать время прослушивания");collect.setText("Считать время прослушивания");collect.setChecked(service.listeningStatsEnabled());add(form,collect);gap(form,7);
+        add(form,tx("Только на этом устройстве. Только время воспроизведения по сценам: без пауз, подготовки звука и полностью заглушённого микса. Громкость телефона не проверяется.",14,color(R.color.sw_muted),false));gap(form,13);
+        TextView totals=tx("",16,color(R.color.sw_on_surface),false);add(form,totals);gap(form,9);
+        Runnable update=()->{
+            if(service==null){text(totals,"Проигрыватель отключён");return;}
+            long sum=0;StringBuilder lines=new StringBuilder();
+            for(String key:ListeningLedger.KEYS){long ms=service.listeningMillis(key);sum+=ms;
+                if(ms>0)lines.append("\n").append(key.equals("wake")?"Пробуждение":NAMES[sceneIndex(key)]).append(" · ").append(listened(ms));}
+            text(totals,"Всего · "+listened(sum)+lines);
+        };update.run();
+        collect.setOnCheckedChangeListener((btn,on)->{if(service!=null){service.setListeningStats(on);update.run();refresh();}});
+        Part erase=wordButton("Очистить статистику",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->dialog("Очистить статистику?").setMessage("Время всех сцен обнулится. Миксы и избранное останутся.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(a,i)->{if(service!=null){service.clearListeningStats();update.run();}}).show());add(form,erase);
+        AlertDialog dlg=dialog("Статистика прослушивания").setView(scrollForm(form)).setPositiveButton("Закрыть",null).create();
+        Runnable ticker=new Runnable(){public void run(){if(dlg.isShowing()){update.run();handler.postDelayed(this,1000);}}};
+        dlg.setOnDismissListener(a->handler.removeCallbacks(ticker));dlg.show();handler.postDelayed(ticker,1000);
+    }
+    private String listened(long ms){long sec=ms/1000;return sec<60?sec+" с":sec<3600?sec/60+" мин":sec/3600+" ч "+(sec/60)%60+" мин";}
     private void saveDialog(){
         if(service==null){toast("Дождись подключения проигрывателя");return;}PlaybackService.State s=service.snapshot();String value=MixPreset.encode(s.scene,s.baseLevels);
         LinearLayout f=fields();EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});input.setHint("Например, «Дождь у окна»");input.setContentDescription("Название микса");add(f,input);
@@ -670,7 +865,7 @@ public final class MainActivity extends Activity {
         dialog("Мои миксы").setItems(names.toArray(new String[0]),(a,i)->{
             String name=names.get(i);MixPreset m=MixPreset.parse(mixes.getAll().get(name));AlertDialog.Builder d=dialog(name).setMessage(m==null?"Запись повреждена. Её можно удалить.":"Сцена «"+NAMES[sceneIndex(m.scene)]+"». Загрузка вернёт сохранённые уровни.")
                 .setNegativeButton("Отмена",null).setNeutralButton("Удалить",(x,z)->dialog("Удалить микс?").setMessage("Микс «"+name+"» исчезнет с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(y,k)->{mixes.edit().remove(name).apply();toast("Микс удалён");}).show());
-            if(m!=null)d.setPositiveButton("Загрузить",(x,z)->withService(()->{service.applyMix(m.scene,m.levels);toast("Загружено: "+name);}));d.show();
+            if(m!=null)d.setPositiveButton("Загрузить",(x,z)->withService(()->{if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}service.applyMix(m.scene,m.levels);toast("Загружено: "+name);}));d.show();
         }).setNegativeButton("Закрыть",null).show();
     }
     private void showSettings(){
@@ -699,7 +894,11 @@ public final class MainActivity extends Activity {
             public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&service!=null){service.setMasterVolume(progress/100f);updateMasterText(masterLabel,masterHint,progress);refresh();}else if(user){master.setEnabled(false);concurrent.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}}
             public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
         });
+        gap(form,14);add(form,eyebrow("ЛИЧНОЕ"));gap(form,5);
+        Part stats=wordButton("Статистика прослушивания",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(this::statsDialog));add(form,stats);
+        Part openMixer=wordButton("Открыть микшер",color(R.color.sw_surface),color(R.color.sw_secondary),()->{});add(form,openMixer);
         AlertDialog settings=dialog("Настройки").setView(scrollForm(form)).setNeutralButton("О приложении",(a,i)->showAbout()).setPositiveButton("Готово",null).create();
+        openMixer.setOnClickListener(v->{settings.dismiss();go(1);});
         settings.setOnDismissListener(a->{if(wasPad!=MixerPresentation.isPad(ui)){scrollPositions[tab]=scroll.getScrollY();build();}});settings.show();
     }
     private void updateMasterText(TextView label,TextView hint,int progress){

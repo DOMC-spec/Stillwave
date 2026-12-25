@@ -89,7 +89,7 @@ final class ActivityScore {
         final Drums drums;final Tone[] tones;
         final float[] roomL,roomR;int lp,rp;float l,r;
         Ensemble(boolean soft,int seed){
-            drums=new Drums(soft,seed);tones=new Tone[soft?14:10];
+            drums=soft?null:new Drums(false,seed);tones=new Tone[soft?14:10];
             for(int i=0;i<tones.length;i++)tones[i]=new Tone();
             roomL=new float[soft?4739:3583];roomR=new float[soft?5857:5347];
         }
@@ -99,6 +99,8 @@ final class ActivityScore {
         void sample(float groove){
             float left=0,right=0,bass=0;
             for(Tone t:tones)if(t.remaining>0){
+                // Keep the original tint voice reservations/tails, but never synthesize its muted bass.
+                if(drums==null&&t.voice==0){t.remaining--;continue;}
                 float x=t.next();
                 if(t.voice==0)bass+=t.panL*x; // Centered foundation, dry like the kick.
                 else{left+=t.panL*x;right+=t.panR*x;}
@@ -106,27 +108,54 @@ final class ActivityScore {
             // Small asymmetric reflections of the pitched parts only; the low drum stays central.
             float a=roomL[lp],b=roomR[rp];roomL[lp]=left+.16f*b;roomR[rp]=right+.16f*a;
             if(++lp==roomL.length)lp=0;if(++rp==roomR.length)rp=0;
+            if(drums==null){l=left+.19f*b;r=right+.19f*a;return;} // original keys-only tint
             drums.tick();l=left+.19f*b+groove*(bass+drums.l);r=right+.19f*a+groove*(bass+drums.r);
         }
     }
 
-    private static final int MORPH=RATE*2;
+    private static final int MORPH=RATE*6, DENSITY=RATE*2;
+    private static final int TECHNO=0, SOFT=1, WALK=2;
+    private final ActivityPart soft,walk;
+    private final ActivityPart.Space space=new ActivityPart.Space();
+    private final float[] weights={1,0,0}, from=new float[3];
+    private int style=TECHNO, morphAge=MORPH;
+    private float keys,bass,pulseLevel,hats,tint;
     private final Random form;
     private final int tonic;
     private final Ensemble pulse,loft;
     private double tickPhase,bpm=108,wantBpm=108;
     private long bar=-1;
-    private int tick,styleMix,wantStyle,grooveMix,wantGroove,home,away,reply,upper,color,swing,root;
+    private int tick,grooveMix,wantGroove,home,away,reply,upper,color,swing,root;
     private boolean first=true;
     ActivityScore(long seed){
         // Identical session transposition to both legacy faders; independent phrase choices.
         tonic=43+new Random(seed).nextInt(4);form=new Random(seed^0x2400bc17L);
         pulse=new Ensemble(false,form.nextInt());loft=new Ensemble(true,form.nextInt());
+        ActivityPart.Random parts=new ActivityPart.Random((int)(seed^(seed>>>32)));
+        parts.bits(); // The supplied B ensemble's unused Techno seed.
+        soft=new ActivityPart(ActivityPart.LOFI,parts.bits(),tonic);
+        walk=new ActivityPart(ActivityPart.WALK,parts.bits(),tonic);
     }
-    void style(boolean lofi,float tempo,float rhythm){
-        wantBpm=tempo;wantStyle=lofi?MORPH:0;wantGroove=Math.round(rhythm*MORPH);
-        if(first){bpm=tempo;styleMix=wantStyle;grooveMix=wantGroove;}
+    void style(boolean walking,boolean lofi,float tempo,float rhythm){
+        int target=lofi?SOFT:walking?WALK:TECHNO;
+        wantBpm=tempo;wantGroove=Math.round(rhythm*DENSITY);
+        if(first){
+            bpm=tempo;grooveMix=wantGroove;density();style=target;
+            for(int i=0;i<3;i++)weights[i]=i==style?1:0;
+        }else if(target!=style){
+            System.arraycopy(weights,0,from,0,3);
+            style=target;morphAge=0; // A reversal starts at the actual three-way blend.
+        }
     }
+    private void density(){
+        float a=grooveMix/(float)DENSITY;
+        keys=ActivityPart.curve(a/.74f);bass=ActivityPart.curve((a-.09f)/.72f);
+        pulseLevel=ActivityPart.curve((a-.21f)/.72f);hats=ActivityPart.curve((a-.40f)/.60f);
+        // Keep 1.4's original keys-only tint at zero. Roll into B's piano as density rises.
+        tint=1-ActivityPart.curve(a/.4f);
+    }
+    /** Diagnostic for offline soak tests; no generated notes, identifiers or PCM leave the device. */
+    int droppedBVoices(){return soft.dropped+walk.dropped;}
     private int note(int degree){return tonic+(degree/5)*12+SCALE[degree%5];}
     private void downbeat(){
         bar++;
@@ -141,6 +170,7 @@ final class ActivityScore {
     }
     private void event(){
         if(tick==0)downbeat();
+        if(tick%12==0){soft.schedule(tick/12,bpm);walk.schedule(tick/12,bpm);}
         int t=tick%48,quarter=tick/48,line=(int)(bar&7);
         double length=60/bpm;
         Drums d=pulse.drums;
@@ -160,13 +190,7 @@ final class ActivityScore {
             if(tick==12&&(line&1)==0)pulse.note(note(degree-2),1,.83*length,.015f,.33f);
         }
 
-        // Separate lo-fi drummer: swung brushes, slightly late backbeats, and a second
-        // footfall which sometimes anticipates beat three. Not a filtered four-on-the-floor.
-        d=loft.drums;
-        if(tick==0||tick==(line%3==2?84:96))d.foot(tick==0?.071f:.062f);
-        if(tick==49||tick==146)d.skin.hit(.044f);
-        if(t==1||t==swing)d.metal.hit(t==1?.017f:.024f);
-        if(tick==169&&line==3)d.skin.hit(.016f);
+        // Original A keys-only tint (0% with lo-fi on), not the active B lo-fi rhythm.
         if(tick==0||tick==96||(tick==168&&(line&1)!=0)){
             int degree=root+(tick==96&&(line&1)==0?3:tick==168?reply:0);
             loft.note(note(degree)-12,0,(tick==168?.45:1.6)*length,.049f,0);
@@ -187,11 +211,23 @@ final class ActivityScore {
         for(int i=0;i<n;i++){
             // Slew tempo without resetting beat phase or any voices.
             double diff=wantBpm-bpm;bpm+=Math.max(-10.0/RATE,Math.min(10.0/RATE,diff));
-            pulse.sample(1);loft.sample(grooveMix/(float)MORPH);
-            float w=styleMix/(float)MORPH;
-            pcm[2*i]=pcm(pulse.l+(loft.l-pulse.l)*w);
-            pcm[2*i+1]=pcm(pulse.r+(loft.r-pulse.r)*w);
-            styleMix+=Integer.compare(wantStyle,styleMix);grooveMix+=Integer.compare(wantGroove,grooveMix);
+            // The one original tempo phase drives A and both B arrangers. Preserve the A
+            // performers' cursors so switching back neither restarts the phrase nor cuts a tail.
+            pulse.sample(1);loft.sample(0);
+            float wA=weights[TECHNO],wTint=weights[SOFT]*tint,wB=weights[SOFT]*(1-tint),wWalk=weights[WALK];
+            if(wB>0 || soft.size>0)soft.tick(wB>0,keys,bass,pulseLevel,hats);else soft.mutePending();
+            if(wWalk>0 || walk.size>0)walk.tick(wWalk>0,keys,bass,pulseLevel,hats);else walk.mutePending();
+            float wl=wB+wWalk;
+            space.mix(wl,wB*soft.sendL+wWalk*walk.sendL,wB*soft.sendR+wWalk*walk.sendR);
+            // Keep historical operation order for the 1.4 tint: in PCM16 even changing a
+            // mathematically equivalent float expression can move the occasional LSB.
+            pcm[2*i]=pcm(wA*pulse.l+wTint*(pulse.l+(loft.l-pulse.l))+wB*soft.left+wWalk*walk.left+wl*space.left);
+            pcm[2*i+1]=pcm(wA*pulse.r+wTint*(pulse.r+(loft.r-pulse.r))+wB*soft.right+wWalk*walk.right+wl*space.right);
+            if(morphAge<MORPH){
+                float e=ActivityPart.curve(++morphAge/(float)MORPH);
+                for(int k=0;k<3;k++)weights[k]=from[k]*(1-e)+(k==style?e:0);
+            }
+            if(grooveMix!=wantGroove){grooveMix+=Integer.compare(wantGroove,grooveMix);density();}
             tickPhase+=bpm*(48.0/(60.0*RATE));
             if(tickPhase>=1){tickPhase-=1;tick=(tick+1)%BAR;event();}
         }

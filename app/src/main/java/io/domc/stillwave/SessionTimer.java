@@ -22,9 +22,28 @@ final class SessionTimer {
         work=Math.max(1,Math.min(120,workMin));rest=Math.max(1,Math.min(60,restMin));
         mode=POMODORO;resetClock(now);
     }
+    boolean armed(){return mode!=NONE;}
     boolean isPomodoro(){return mode==POMODORO;}
     int workMinutes(){return work;} int breakMinutes(){return rest;}
     long sleepLeft(long now){return mode==SLEEP?Math.max(0,sleepLength-elapsed(now)):0;}
+    // A confirmed bedtime session may exceed the ordinary two-hour timer. Start its
+    // monotonic deadline immediately, including while media prepares; never persist or replay it.
+    void untilDawn(long ms,long now){mode=SLEEP;sleepLength=Math.max(0,ms);resetClock(now);resume(now);}
+    static final long DAWN_LEAD=300_000L,DAWN_TAIL=4000L;
+    // The prelude has a wall-time-derived length; the last four seconds are only a
+    // release in case Android does not deliver the independent final alarm.
+    void dawn(long untilFinal,long now){
+        mode=SLEEP;sleepLength=Math.max(0,Math.min(DAWN_LEAD,untilFinal))+DAWN_TAIL;
+        resetClock(now);resume(now);
+    }
+    static float dawnGain(long left,float target){
+        float rise=Math.max(0f,Math.min(1f,(DAWN_LEAD+DAWN_TAIL-left)/(float)DAWN_LEAD));
+        return target*.2f*rise*Math.max(0f,Math.min(1f,left/(float)DAWN_TAIL));
+    }
+    static float continuedWakeGain(long left,float target,float first){
+        float offset=Math.max(0,Math.min(first,target));
+        return wakeGain(left,target-offset)+offset*Math.max(0f,Math.min(1f,left/4000f));
+    }
     static float wakeGain(long remainingMs,float target){
         return target*Math.max(0f,Math.min(1f,(600_000L-remainingMs)/60_000f))
             * Math.max(0f,Math.min(1f,remainingMs/4000f));
