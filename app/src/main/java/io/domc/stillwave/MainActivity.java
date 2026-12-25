@@ -230,11 +230,13 @@ public final class MainActivity extends Activity {
         if(immersion!=null)return;
         immersionScreen=new FrameLayout(this);immersionScreen.setBackgroundColor(color(R.color.sw_background));
         immersion=new ImmersionView(this);
+        nightArt=ui.getBoolean("immersion_night",nightArt);
+        immersion.setPrinted(ui.getBoolean("immersion_print",false));
         immersion.setSignalSource(()->service!=null?service.visualSignal():AudioVisualSignal.Frame.SILENT);
         immersionWasPlaying=false;immersion.setActive(resumed);immersion.setNightMode(nightArt);
         immersionScreen.addView(immersion,new FrameLayout.LayoutParams(FULL,FULL));
         // Insets apply to controls only; the art continues behind the cutout and transient bars.
-        FrameLayout controls=new FrameLayout(this);
+        FrameLayout controls=new FrameLayout(this);controls.setAlpha(nightArt?.64f:1f);
         controls.setOnApplyWindowInsetsListener((view,insets)->{
             if(Build.VERSION.SDK_INT>=30){
                 android.graphics.Insets a=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
@@ -242,27 +244,54 @@ public final class MainActivity extends Activity {
             }else view.setPadding(insets.getStableInsetLeft(),insets.getStableInsetTop(),insets.getStableInsetRight(),insets.getStableInsetBottom());
             return insets;
         });
-        Part exit=wordButton("Выйти",color(R.color.sw_surface),color(R.color.sw_on_surface),this::closeImmersion);
+        // A low-contrast dark surface also works when the phone uses a light system theme.
+        Part exit=wordButton("Выйти",0xca211f28,0xffe6e1e8,this::closeImmersion);
         asButton(exit,"Выйти из погружения");
         FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.END);
-        corner.setMargins(d(12),d(12),d(12),0);controls.addView(exit,corner);
-        Switch night=new Switch(this);night.setText("Ночной режим   ");night.setTextSize(15);night.setTextColor(color(R.color.sw_on_surface));
-        night.setTrackTintList(null);night.setThumbTintList(null);night.setTrackResource(R.drawable.sw_switch_track);
-        night.setThumbResource(R.drawable.sw_switch_thumb);night.setSplitTrack(false);night.setSwitchMinWidth(d(52));
-        night.setBackground(shape(color(R.color.sw_surface),20));pad(night,14,7);
-        night.setMinimumHeight(d(48));night.setContentDescription("Ночной режим визуализации");night.setChecked(nightArt);
-        night.setOnCheckedChangeListener((button,checked)->{nightArt=checked;if(immersion!=null){immersion.setNightMode(checked);refresh();}});
+        corner.setMargins(d(12),d(8),d(12),0);controls.addView(exit,corner);
+        Part appearance=wordButton("Вид",0xca211f28,0xffe6e1e8,()->immersionOptions(controls));
+        asButton(appearance,"Вид погружения и ночной режим");
+        FrameLayout.LayoutParams opposite=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);
+        opposite.setMargins(d(12),d(8),d(12),0);controls.addView(appearance,opposite);
         FrameLayout.LayoutParams base=new FrameLayout.LayoutParams(WR,WR,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-        base.setMargins(d(12),0,d(12),d(14));LinearLayout footer=col();footer.setGravity(Gravity.CENTER_HORIZONTAL);
-        immersionHint=tx("",13,color(R.color.sw_on_surface),false);immersionHint.setGravity(Gravity.CENTER);
-        immersionHint.setBackground(shape(color(R.color.sw_surface),15));pad(immersionHint,10,5);
-        footer.addView(immersionHint,lp(WR,WR));gap(footer,5);footer.addView(night,lp(WR,WR));controls.addView(footer,base);
+        base.setMargins(d(12),0,d(12),d(14));
+        immersionHint=tx("",13,0xffe6e1e8,false);immersionHint.setGravity(Gravity.CENTER);
+        immersionHint.setBackground(shape(0xca211f28,15));pad(immersionHint,10,5);
+        controls.addView(immersionHint,base);
         immersionScreen.addView(controls,new FrameLayout.LayoutParams(FULL,FULL));stage.addView(immersionScreen,new FrameLayout.LayoutParams(FULL,FULL));
         if(Build.VERSION.SDK_INT>=33){
             immersiveBack=this::closeImmersion;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,immersiveBack);
         }
         root.setVisibility(View.GONE);setImmersiveBars(true);controls.requestApplyInsets();exit.requestFocus();refresh();
+    }
+    private void immersionOptions(FrameLayout controls){
+        if(immersion==null)return;
+        boolean printed=ui.getBoolean("immersion_print",false);
+        LinearLayout form=fields();RadioGroup options=new RadioGroup(this);
+        RadioButton cloth=new RadioButton(this),press=new RadioButton(this);
+        for(RadioButton b:new RadioButton[]{cloth,press}){
+            b.setId(View.generateViewId());b.setText(b==cloth?"Полотно":"Печатный ритм");
+            b.setTextSize(16);b.setTextColor(color(R.color.sw_on_surface));b.setMinHeight(d(48));
+            options.addView(b,new RadioGroup.LayoutParams(FULL,WR));
+        }
+        options.check((printed?press:cloth).getId());
+        options.setOnCheckedChangeListener((group,id)->{
+            boolean value=id==press.getId();
+            ui.edit().putBoolean("immersion_print",value).apply();
+            if(immersion!=null)immersion.setPrinted(value);
+        });
+        add(form,options);gap(form,8);
+        Switch night=new Switch(this);night.setText("Ночной режим");night.setTextSize(15);
+        night.setTextColor(color(R.color.sw_on_surface));night.setTrackTintList(null);night.setThumbTintList(null);
+        night.setTrackResource(R.drawable.sw_switch_track);night.setThumbResource(R.drawable.sw_switch_thumb);
+        night.setSplitTrack(false);night.setSwitchMinWidth(d(52));night.setMinimumHeight(d(48));night.setChecked(nightArt);
+        night.setOnCheckedChangeListener((button,checked)->{
+            nightArt=checked;controls.setAlpha(checked?.64f:1f);ui.edit().putBoolean("immersion_night",checked).apply();
+            if(immersion!=null){immersion.setNightMode(checked);refresh();}
+        });
+        add(form,night);
+        dialog("Вид погружения").setView(scrollForm(form)).setPositiveButton("Готово",null).show();
     }
     private void closeImmersion(){
         if(immersion==null)return;
@@ -559,7 +588,7 @@ public final class MainActivity extends Activity {
             immersionWasPlaying=playing;
             boolean hint=!nightArt&&(!playing||SystemClock.elapsedRealtime()<gestureHintUntil);
             immersionHint.setVisibility(hint?View.VISIBLE:View.GONE);
-            if(hint)text(immersionHint,loading?"Готовим звук…":playing?"Веди пальцем по узору. Коснись, чтобы вернуть центр.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
+            if(hint)text(immersionHint,loading?"Готовим звук…":playing?"Потяни узор и отпусти. Коснись, чтобы создать складку.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
         }
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}

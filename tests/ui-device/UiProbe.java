@@ -49,10 +49,14 @@ public final class UiProbe extends Instrumentation {
             idle(()->{
                 View exit=find(activity.getWindow().getDecorView(),"Выйти из погружения",false);
                 require(exit!=null&&exit.getHeight()>=dp(48),"Missing accessible immersive exit");
-                View dim=find(activity.getWindow().getDecorView(),"Ночной режим визуализации",false);
-                require(dim!=null&&dim.isShown(),"Missing night control");
-                activity.onBackPressed();
+                tap("Вид погружения и ночной режим");
             });
+            clickInDialog("Печатный ритм");clickInDialog("Ночной режим");clickInDialog("Готово");
+            idle(()->activity.onBackPressed());
+            idle(()->{tap("Погружение");tap("Вид погружения и ночной режим");});
+            requireCheckedDialog("Печатный ритм");requireCheckedDialog("Ночной режим");
+            clickInDialog("Полотно");clickInDialog("Ночной режим");clickInDialog("Готово");
+            idle(()->activity.onBackPressed());
             idle(()->{require(button("Погружение").isShown(),"Back failed to restore scene");tap("Микшер");});
             awaitService();
             checkGroups();
@@ -222,6 +226,16 @@ public final class UiProbe extends Instrumentation {
     }
     private void chooseMode(String name){
         idle(()->tap("Настройки"));clickInDialog(name);clickInDialog("Готово");
+    }
+    private void requireCheckedDialog(String text){
+        long end=SystemClock.uptimeMillis()+4000;
+        do{
+            AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            if(root!=null)for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(text))
+                if(node.getText()!=null&&text.contentEquals(node.getText())&&node.isChecked())return;
+            SystemClock.sleep(60);
+        }while(SystemClock.uptimeMillis()<end);
+        throw new AssertionError("Dialog did not remember "+text);
     }
     private void clickInDialog(String text){
         long end=SystemClock.uptimeMillis()+4000;

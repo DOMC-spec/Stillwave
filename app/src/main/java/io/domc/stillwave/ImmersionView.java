@@ -36,7 +36,7 @@ final class ImmersionView extends View {
         super(context);
         slop=ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(true);setFocusable(true);
-        setContentDescription("Узор погружения. При воспроизведении нажатие вернёт узор в центр и создаст волну.");
+        setContentDescription("Узор погружения. Потяни его во время воспроизведения. После отпускания он плавно вернётся в центр. Нажатие создаёт складку.");
     }
     void setSignalSource(Supplier<AudioVisualSignal.Frame> value){
         if(source!=value){source=value;reconcile(true);}
@@ -46,6 +46,7 @@ final class ImmersionView extends View {
         boolean changed=s!=null&&art.update(s.scene,s.waking,playing?s.masterVolume:0,s.levels,true);
         reconcile(changed);
     }
+    void setPrinted(boolean value){reconcile(art.printed(value));}
     void setNightMode(boolean enabled){reconcile(art.night(enabled));}
     void setActive(boolean enabled){if(active!=enabled){active=enabled;reconcile(true);}}
 
@@ -95,7 +96,7 @@ final class ImmersionView extends View {
             if(dragged)art.aim(originX+dx*3/Math.max(1,getWidth()),originY+dy*3/Math.max(1,getHeight()));
             if(action==MotionEvent.ACTION_UP){
                 pointer=-1;
-                if(!dragged){
+                if(dragged)art.release();else{
                     clickX=x/Math.max(1,getWidth());clickY=y/Math.max(1,getHeight());performClick();
                 }
                 dragged=false;
