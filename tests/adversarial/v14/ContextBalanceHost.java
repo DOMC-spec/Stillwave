@@ -78,8 +78,20 @@ public final class ContextBalanceHost {
         s.setContextBalance(currentX,.2f);ok(s.snapshot().levels[0]==v[0],"y-only changed tiny nature group");
         s.setContextBalance(1,.2f);ok(s.snapshot().levels[0]==0f,"endpoint did not mute nature group");
     }
+    static void sameValueTap(PlaybackService s){
+        s.setAdaptive(false);
+        float[] v=new float[18];v[2]=.4f;v[12]=.2f;v[8]=.2f;s.applyMix("sleep",v);
+        float x=MixProfile.environmentBalance(v);
+        s.setContextBalance(1,0);s.setLevel(0,0);s.setNoiseBalance(0,0);
+        s.setContextBalance(x,0);
+        untouched(v,s.snapshot().levels,ENV);
+        // Equal-value contact must still establish a legitimate override when a lane
+        // has no manual value (normal adaptive fader semantics).
+        MixProfile p=new MixProfile();p.usePreset("nature",true);p.adaptive=true;
+        float old=p.levels(22)[0];p.set(0,old);near(p.levels(8)[0],old);
+    }
     public static void main(String[] args){
-        PlaybackService s=new PlaybackService();s.onCreate();mainMusic(s);calm(s);saturatedAndEdited(s);exactEndpoints(s);
+        PlaybackService s=new PlaybackService();s.onCreate();mainMusic(s);calm(s);saturatedAndEdited(s);exactEndpoints(s);sameValueTap(s);
         ok(!s.snapshot().playing&&!s.snapshot().loading&&s.queued==null,"context pad started transport");
         s.onDestroy();
         System.out.println("PASS: context-sensitive XY rhythm/env balance + independent live music level, bounded mute restoration, untouched faders, no auto-start.");

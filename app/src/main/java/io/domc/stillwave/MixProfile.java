@@ -69,7 +69,10 @@ final class MixProfile {
     }
     boolean set(int i,float v){
         if(i<0||i>=manual.length||!valid(v))return false;
-        manual[i]=v;if(environmentLayer(i))environmentTotal=Float.NaN;return true;
+        // A macro sets every environmental lane manually. A tap that leaves its
+        // value unchanged must not discard the proportions of a muted group.
+        if(environmentLayer(i)&&manual[i]!=v)environmentTotal=Float.NaN;
+        manual[i]=v;return true;
     }
     private static float sum(float[] levels,int[] group){
         float s=0;for(int i:group)s+=levels[i];return s;
