@@ -109,9 +109,9 @@ public final class PlaybackService extends Service {
     }
     private boolean requestFocus(long token){
         AudioFocusRequest request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(true)
+            .setAudioAttributes(MixerEngine.ATTRIBUTES).setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener(change->{
-                if(change<0&&output.handlesFocusLoss(token)&&(playing||loading))pause();
+                if(change<0&&change!=AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK&&output.handlesFocusLoss(token)&&(playing||loading))pause();
                 // Shared mode skips audio focus; stale callbacks and GAIN never restart transport.
             },main).build();
         if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;

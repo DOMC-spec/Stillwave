@@ -12,7 +12,14 @@ public class ServiceHost {
   s.setMasterVolume(.01f);near(s.snapshot().masterVolume,.01f,"one-percent stored exactly");s.setMasterVolume(.4f);s.setSharedAudio(true);ck(os.asks==0&&!s.snapshot().playing&&Arrays.equals(orig,s.snapshot().baseLevels),"settings changed playback");play(s);advance(s,600);
   near(MixerEngine.instance.master,.4f,"shared gain");ck(os.asks==0,"shared mode asked Android for focus");
   s.setSharedAudio(false);ck(os.asks==1&&os.held!=null&&s.snapshot().playing,"grab exclusive");AudioFocusRequest old=os.held;
+  ck(!old.willPause,"music opted out of Android notification ducking");old.send(-3);
+  ck(s.snapshot().playing&&os.held==old,"notification duck paused/released music");
   s.setSharedAudio(true);old.send(-1);ck(s.snapshot().playing&&os.held==null,"stale loss paused shared session");s.setSharedAudio(false);AudioFocusRequest active=os.held;old.send(-1);ck(s.snapshot().playing,"stale callback paused newly acquired token");active.send(-1);ck(!s.snapshot().playing,"lost focus but did not pause");active.send(1);ck(!s.snapshot().playing,"auto-resumed on gain");
+  play(s);active=os.held;active.send(-2);ck(!s.snapshot().playing,"non-duck transient loss left music playing");
+  active.send(1);ck(!s.snapshot().playing,"transient loss auto-resumed music");
+  s.play();s.onStartCommand(((Context)s).queued,0,2);active=os.held;active.send(-3);
+  ck(s.snapshot().loading,"duck cancelled preparation");active.send(-2);MixerEngine.instance.prepare();
+  ck(!s.snapshot().playing&&!s.snapshot().loading,"non-duck transient didn't cancel preparation");
   play(s);s.setSharedAudio(true);os.give=false;s.setSharedAudio(false);ck(!s.snapshot().playing&&!s.snapshot().sharedAudio,"refused exclusive kept playing");os.give=true;
   s.setSharedAudio(true);s.setMasterVolume(0);play(s);advance(s,600);near(MixerEngine.instance.master,0,"resumed from mute nonzero");s.selectScene("sleep");advance(s,600);near(MixerEngine.instance.master,0,"changing scene bypassed mute");
   Intent wake=new Intent(s,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE).putExtra(PlaybackService.EXTRA_WAKE_SCENE,"sleep").putExtra(PlaybackService.EXTRA_WAKE_GAIN,.55f).putExtra(PlaybackService.EXTRA_WAKE_MUSIC,.35f);
