@@ -64,7 +64,7 @@ final class ReactiveViewProbe{
             ImmersionView a=new ImmersionView(new Context()),b=new ImmersionView(new Context());
             for(ImmersionView v:new ImmersionView[]{a,b}){
                 s.lofi=v==b;
-                v.setPrinted(print);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();draw(v);
+                v.setStyle(print?ImmersionStyle.PRINT:ImmersionStyle.CLOTH);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();draw(v);
             }
             long one=0,two=0;
             for(int i=0;i<35;i++){SystemClock.time+=35;one=draw(a);two=draw(b);}
@@ -73,7 +73,33 @@ final class ReactiveViewProbe{
             a.onDetachedFromWindow();b.onDetachedFromWindow();
         }
     }
-    public static void main(String[] args){dialogFocus();sameSignalDifferentStyle();
+    static void resonanceGesture(){
+        Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
+        v.w=540;v.h=960;v.setStyle(ImmersionStyle.RESONANCE);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();
+        long base=draw(v);float[] start=v.resonanceAnchors();
+        v.onTouchEvent(xy(0,7,168,256));v.onTouchEvent(xy(2,7,190,500));v.onTouchEvent(xy(1,7,190,500));
+        ok(draw(v)!=base&&v.posted.isEmpty(),"direct placement on silent image, no animation");
+        float[] moved=v.resonanceAnchors();
+        ok(moved[0]!=start[0]&&moved[1]!=start[1],"body moved");
+        for(int i=2;i<moved.length;i++)ok(moved[i]==start[i],"neighbor unchanged");
+        // Shape taps and distinct empty taps must never restore.
+        for(int i=0;i<2;i++){v.onTouchEvent(xy(0,3,190,500));v.onTouchEvent(xy(1,3,190,500));SystemClock.time+=50;}
+        for(int x:new int[]{15,510}){v.onTouchEvent(xy(0,3,x,875));v.onTouchEvent(xy(1,3,x,875));SystemClock.time+=50;}
+        ok(java.util.Arrays.equals(moved,v.resonanceAnchors()),"double body/far-apart taps reset moved arrangement");
+        v.onTouchEvent(xy(0,3,510,875));v.onTouchEvent(xy(1,3,510,875));
+        ok(java.util.Arrays.equals(start,v.resonanceAnchors())&&draw(v)==base,"double empty resets even when silent");
+        ValueAnimator.enabled=false;
+        v.onTouchEvent(xy(0,7,168,256));v.onTouchEvent(xy(2,7,420,810));draw(v);
+        v.onTouchEvent(xy(3,7,420,810));ok(draw(v)==base&&v.posted.isEmpty(),"cancel in reduced motion");
+        v.onTouchEvent(xy(0,7,168,256));v.onTouchEvent(xy(2,7,420,810));draw(v);
+        v.setCovered(true);v.setCovered(false);ok(draw(v)==base,"dialog cancels uncommitted drag");
+        ValueAnimator.enabled=true;m.now=m.beat;v.setPlayback(s);draw(v);
+        long held=next(v);ok(next(v)!=held&&v.posted.size()==1,"resonance uses existing running gate");
+        s.playing=false;v.setPlayback(s);held=draw(v);int reads=m.reads;SystemClock.time+=60000;
+        ok(draw(v)==held&&v.posted.isEmpty()&&m.reads==reads,"resonance freeze without polling");
+        v.onDetachedFromWindow();
+    }
+    public static void main(String[] args){resonanceGesture();dialogFocus();sameSignalDifferentStyle();
         cancelDoesNotCommitDrag();
         Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
         s.levels[3]=.4f;v.setSignalSource(m);v.setPlayback(s);draw(v);ok(m.reads==0,"invisible sampled meter");

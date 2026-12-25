@@ -20,7 +20,14 @@ final class ImmersionView extends View {
     private final ImmersionArt art=new ImmersionArt(MixProfile.KEYS);
     private final ImmersionArt.Motion motion=new ImmersionArt.Motion();
     private final CanvasInk ink=new CanvasInk();
-    private final int slop;
+    private final ResonanceField field=new ResonanceField();
+    private ImmersionStyle style=ImmersionStyle.CLOTH;
+    private static final String OLD_DESCRIPTION="Узор погружения. Потяни его во время воспроизведения. После отпускания он плавно вернётся в центр. Нажатие создаёт складку.";
+    private static final String FIELD_DESCRIPTION="Резонанс. Перетащи любую фигуру. Коснись фона для волны. Два касания фона или кнопка в меню Вид вернут фигуры на место.";
+    private final int slop,doubleSlop;
+    private long firstTap=-1,downAt;
+    private float firstX,firstY;
+    private boolean grabbed;
     private Supplier<AudioVisualSignal.Frame> source;
     private long nextFrame;
     private boolean active=true,covered,attached,aggregateVisible,playing,frameQueued,dragged;
@@ -34,9 +41,10 @@ final class ImmersionView extends View {
 
     ImmersionView(Context context){
         super(context);
-        slop=ViewConfiguration.get(context).getScaledTouchSlop();
+        ViewConfiguration config=ViewConfiguration.get(context);
+        slop=config.getScaledTouchSlop();doubleSlop=config.getScaledDoubleTapSlop();
         setClickable(true);setFocusable(true);
-        setContentDescription("Узор погружения. Потяни его во время воспроизведения. После отпускания он плавно вернётся в центр. Нажатие создаёт складку.");
+        setContentDescription(OLD_DESCRIPTION);
     }
     void setSignalSource(Supplier<AudioVisualSignal.Frame> value){
         if(source!=value){source=value;reconcile(true);}
@@ -44,10 +52,23 @@ final class ImmersionView extends View {
     void setPlayback(PlaybackService.State s){
         playing=s!=null&&s.playing&&!s.loading;
         boolean changed=s!=null&&art.update(s.scene,s.waking,s.lofi,playing?s.masterVolume:0,s.levels,true);
+        if(s!=null)field.scene(s.scene,s.waking,s.lofi);
         reconcile(changed);
     }
-    void setPrinted(boolean value){reconcile(art.printed(value));}
-    void setNightMode(boolean enabled){reconcile(art.night(enabled));}
+    boolean isResonance(){return style==ImmersionStyle.RESONANCE;}
+    void setStyle(ImmersionStyle next){
+        if(style==next)return;
+        cancelGesture();style=next;art.printed(next==ImmersionStyle.PRINT);
+        setContentDescription(isResonance()?FIELD_DESCRIPTION:OLD_DESCRIPTION);reconcile(true);
+    }
+    void resonancePalette(int bg,int violet,int rose,int peach,int mid,int deep,int mauve){
+        field.palette(bg,violet,rose,peach,mid,deep,mauve);if(isResonance())invalidate();
+    }
+    void resonanceInsets(int l,int t,int r,int b){field.insets(l,t,r,b);if(isResonance())invalidate();}
+    float[] resonanceAnchors(){return field.saveAnchors();}
+    void restoreResonanceAnchors(float[] values){field.restoreAnchors(values);if(isResonance())invalidate();}
+    void resetFigures(){cancelGesture();field.reset();if(isResonance())invalidate();}
+    void setNightMode(boolean enabled){field.night(enabled);reconcile(art.night(enabled));}
     void setActive(boolean enabled){if(active!=enabled){active=enabled;reconcile(true);}}
 
     // Independent of the Activity lifecycle: a dialog can appear without onPause.
@@ -62,7 +83,9 @@ final class ImmersionView extends View {
     private void freeze(){
         motion.update(0,false,false,false,false);
         if(frameQueued){removeCallbacks(frame);frameQueued=false;}
-        nextFrame=0;cancelGesture();
+        nextFrame=0;
+        // A visible, silent or reduced-motion field may be rearranged without running any animation.
+        if(!isResonance()||!visibleNow())cancelGesture();
     }
     private void reconcile(boolean pictureChanged){
         // Visibility can be dispatched from View construction before fields are initialized.
@@ -76,10 +99,12 @@ final class ImmersionView extends View {
         if(pictureChanged&&visibleNow()){prepareGradient();invalidate();}
     }
     private void cancelGesture(){
-        if(pointer>=0&&dragged)art.aim(originX,originY);
+        if(isResonance()){field.endDrag(false);grabbed=false;firstTap=-1;}
+        else if(pointer>=0&&dragged)art.aim(originX,originY);
         pointer=-1;dragged=false;
     }
     @Override public boolean onTouchEvent(MotionEvent e){
+        if(isResonance())return fieldTouch(e);
         if(!eligible()||!motion.running()){cancelGesture();return false;}
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP){
@@ -106,7 +131,49 @@ final class ImmersionView extends View {
         }
         return true;
     }
+    private boolean fieldTouch(MotionEvent e){
+        if(!visibleNow()){cancelGesture();return false;}
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP){
+            cancelGesture();invalidate();return true;
+        }
+        if(action==MotionEvent.ACTION_DOWN){
+            if(pointer>=0)cancelGesture();
+            pointer=e.getPointerId(0);downX=e.getX(0);downY=e.getY(0);downAt=e.getEventTime();dragged=false;
+            grabbed=field.beginDrag(downX,downY);
+            if(grabbed||downAt-firstTap>ViewConfiguration.getDoubleTapTimeout())firstTap=-1;
+            return true;
+        }
+        if(pointer<0)return false;
+        int idx=e.findPointerIndex(pointer);if(idx<0){cancelGesture();invalidate();return true;}
+        if(action!=MotionEvent.ACTION_MOVE&&action!=MotionEvent.ACTION_UP)return true;
+        float x=e.getX(idx),y=e.getY(idx),dx=x-downX,dy=y-downY;
+        dragged|=dx*dx+dy*dy>slop*slop;
+        if(dragged){firstTap=-1;if(grabbed){field.dragTo(x,y);invalidate();}}
+        if(action==MotionEvent.ACTION_UP){
+            field.endDrag(dragged);pointer=-1;
+            boolean tap=!grabbed&&!dragged&&field.hit(x,y)<0&&e.getEventTime()-downAt<ViewConfiguration.getLongPressTimeout();
+            grabbed=dragged=false;
+            if(tap){
+                dx=firstX-downX;dy=firstY-downY;
+                if(firstTap>=0&&downAt>=firstTap&&downAt-firstTap<=ViewConfiguration.getDoubleTapTimeout()
+                        &&dx*dx+dy*dy<=doubleSlop*doubleSlop){
+                    super.performClick();resetFigures();
+                }else{
+                    firstTap=e.getEventTime();firstX=downX;firstY=downY;
+                    clickX=x/Math.max(1,getWidth());clickY=y/Math.max(1,getHeight());performClick();
+                }
+            }else firstTap=-1;
+        }
+        return true;
+    }
     @Override public boolean performClick(){
+        if(isResonance()){
+            if(!visibleNow())return false;
+            super.performClick();
+            if(eligible()&&motion.running()){field.wave(clickX*getWidth(),clickY*getHeight());invalidate();}
+            clickX=clickY=.5f;return true;
+        }
         if(!eligible()||!motion.running())return false;
         super.performClick();
         art.aim(0,0);art.ripple(clickX,clickY);
@@ -114,10 +181,10 @@ final class ImmersionView extends View {
     }
     private void prepareGradient(){
         int w=getWidth(),h=getHeight();
-        if(ink!=null&&w>0&&h>0)ink.prepare(h/(Math.min(w,h)/360f),art.skyStop(0),art.skyStop(1),art.skyStop(2));
+        if(ink!=null&&!isResonance()&&w>0&&h>0)ink.prepare(h/(Math.min(w,h)/360f),art.skyStop(0),art.skyStop(1),art.skyStop(2));
     }
     @Override protected void onSizeChanged(int x,int y,int oldX,int oldY){
-        super.onSizeChanged(x,y,oldX,oldY);prepareGradient();
+        super.onSizeChanged(x,y,oldX,oldY);if(field!=null)cancelGesture();prepareGradient();
     }
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();attached=true;
@@ -142,7 +209,9 @@ final class ImmersionView extends View {
         AudioVisualSignal.Frame meter=eligible()?source.get():null;
         if(audible(meter)){
             motion.update(now,true,true,true,true);
-            art.advance(motion.step(now),meter.rms,meter.low,meter.high,meter.peak);
+            float dt=motion.step(now);
+            if(isResonance())field.advance(dt,meter.rms,meter.low,meter.high,meter.peak);
+            else art.advance(dt,meter.rms,meter.low,meter.high,meter.peak);
         }else freeze();
         int px=getWidth(),py=getHeight();
         // Framework-requested repaints can still paint the frozen picture while inactive.
@@ -151,7 +220,8 @@ final class ImmersionView extends View {
         int saved=canvas.save();
         ink.canvas=canvas;
         try{
-            canvas.scale(unit,unit);art.draw(ink,px/unit,py/unit,motion.seconds());
+            if(isResonance())field.draw(ink,px,py);
+            else{canvas.scale(unit,unit);art.draw(ink,px/unit,py/unit,motion.seconds());}
         }finally{
             ink.canvas=null;canvas.restoreToCount(saved);
         }
@@ -183,6 +253,9 @@ final class ImmersionView extends View {
         }
         @Override public void sky(float w,float h,int top,int horizon,int bottom){
             // Already prepared on layout/scene selection; fallback for direct/offscreen drawing.
+            if(top==horizon&&top==bottom){
+                p.setStyle(Paint.Style.FILL);p.setColor(top);canvas.drawRect(0,0,w,h,p);return;
+            }
             prepare(h,top,horizon,bottom);
             p.setStyle(Paint.Style.FILL);p.setColor(0xffffffff);p.setShader(sky);
             canvas.drawRect(0,0,w,h,p);p.setShader(null);

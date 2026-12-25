@@ -13,7 +13,7 @@ adb shell am instrument -w -r io.domc.stillwave.uicheck/io.domc.stillwave.test.U
 Requires SDK 35 (`ANDROID_HOME`), JDK and explicit `STILLWAVE_DEBUG_KEYSTORE`. Start from a fresh isolated install, in Focus with default levels and the detailed mixer. The app must already be
 installed on the selected emulator. A successful run returns **PASS** plus Instrumentation code -1.
 The probe launches the app and checks all eight caption centroids, the system palette and the rendered M3 thumb.
-It enters/exits Immersion, checks its night control and the 18 separate detailed ranges across five collapsible sections, including both live
+It enters/exits Immersion, checks the fresh-install Resonance choice, accessible reset, both legacy choices and night control and the 18 separate detailed ranges across five collapsible sections, including both live
 generators and both legacy recordings. It verifies active-only filtering never changes gains; in Focus/Walk it changes tempo, style and rhythm through native controls and checks round trips do not leak settings between scenes. It does not opt in to physical sensors. Through the public Settings screen it temporarily selects the XY
 view, verifies a square >96dp and both native axes of the scene-specific XY control, changes and restores both axes independently without playing, then opens the retained four-track editor and verifies four measured, untruncated labels on four sides and four accessible
 48dp+ precision ranges with unchanged values; then it restores the detailed view. In Sleep it changes the profile through the native radio controls, checks the mixer reflects the choice without starting playback, and restores the original profile and Focus scene. It neither plays audio

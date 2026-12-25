@@ -6,10 +6,10 @@ stub=runpy.run_path(str(src/'servicestubs.py'))['stub']
 # Standalone View test: an immutable transport snapshot is the input, not a mock audio service.
 stub('io.domc.stillwave.PlaybackService','public static class State{public String scene="sleep";public boolean playing=true,loading=false,waking=false,lofi=false;public float masterVolume=1;public float[] levels={0,0,0,0,0,0,.7f,0};}')
 stub('io.domc.stillwave.AudioVisualSignal','public static final Frame SILENT=new Frame(0,0,0,0);public static class Frame{public final float rms,low,high,peak;public Frame(float r,float l,float h,float p){rms=r;low=l;high=h;peak=p;}}')
-stub('android.view.ViewConfiguration','public static ViewConfiguration get(android.content.Context c){return new ViewConfiguration();}public int getScaledTouchSlop(){return 8;}')
+stub('android.view.ViewConfiguration','public static ViewConfiguration get(android.content.Context c){return new ViewConfiguration();}public int getScaledTouchSlop(){return 8;}public int getScaledDoubleTapSlop(){return 90;}public static int getDoubleTapTimeout(){return 300;}public static int getLongPressTimeout(){return 500;}')
 stub('android.view.MotionEvent','''public static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3,ACTION_POINTER_DOWN=5,ACTION_POINTER_UP=6;
 private int a,idx;private int[] ids;private float[] x,y;public MotionEvent(int a,int idx,int[] ids,float[] x,float[] y){this.a=a;this.idx=idx;this.ids=ids;this.x=x;this.y=y;}
-public int getActionMasked(){return a;}public int getActionIndex(){return idx;}public int getPointerId(int n){return ids[n];}public int getPointerCount(){return ids.length;}
+public long getEventTime(){return android.os.SystemClock.time;}public int getActionMasked(){return a;}public int getActionIndex(){return idx;}public int getPointerId(int n){return ids[n];}public int getPointerCount(){return ids.length;}
 public int findPointerIndex(int v){for(int i=0;i<ids.length;i++)if(ids[i]==v)return i;return -1;}public float getX(int i){return x[i];}public float getY(int i){return y[i];}''')
 stub('android.animation.ValueAnimator','public static boolean enabled=true;public static boolean areAnimatorsEnabled(){return enabled;}')
 stub('android.os.SystemClock','public static long time;public static long uptimeMillis(){return time;}')

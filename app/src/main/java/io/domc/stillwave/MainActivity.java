@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
         appliedPalette=paletteSignature();stage=new FrameLayout(this);stage.addView(root,new FrameLayout.LayoutParams(FULL,FULL));setContentView(stage);root.requestApplyInsets();build();
-        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();}
+        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed")){showImmersion();immersion.restoreResonanceAnchors(state.getFloatArray("resonance_centers"));}}
         binding=(SessionBinding)getLastNonConfigurationInstance();
         if(binding==null)binding=new SessionBinding(getApplicationContext());
         binding.attach(this);
@@ -119,7 +119,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);if(immersion!=null)out.putFloatArray("resonance_centers",immersion.resonanceAnchors());out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
@@ -256,13 +256,19 @@ public final class MainActivity extends Activity {
         refresh();
         bookmark.announceForAccessibility(favorites.contains(state.scene)?"Сцена в избранном":"Сцена убрана из избранного");
     }
+    private ImmersionStyle immersionStyle(){
+        java.util.Map<String,?> prefs=ui.getAll();
+        return ImmersionStyle.saved(prefs.get("immersion_style"),prefs.get("immersion_print"));
+    }
     /** Full-screen visual overlay. Playback, audio focus, brightness and screen timeout belong to their owners. */
     private void showImmersion(){
         if(immersion!=null)return;
         immersionScreen=new FrameLayout(this);immersionScreen.setBackgroundColor(color(R.color.sw_background));
         immersion=new ImmersionView(this);
         nightArt=ui.getBoolean("immersion_night",nightArt);
-        immersion.setPrinted(ui.getBoolean("immersion_print",false));
+        immersion.setStyle(immersionStyle());
+        immersion.resonancePalette(color(R.color.sw_res_paper),color(R.color.sw_res_violet),color(R.color.sw_res_rose),
+                color(R.color.sw_res_peach),color(R.color.sw_res_mid),color(R.color.sw_res_deep),color(R.color.sw_res_mauve));
         immersion.setSignalSource(()->service!=null?service.visualSignal():AudioVisualSignal.Frame.SILENT);
         immersionWasPlaying=false;immersion.setActive(resumed);immersion.setNightMode(nightArt);
         immersionScreen.addView(immersion,new FrameLayout.LayoutParams(FULL,FULL));
@@ -289,6 +295,12 @@ public final class MainActivity extends Activity {
         immersionHint=tx("",13,0xffe6e1e8,false);immersionHint.setGravity(Gravity.CENTER);
         immersionHint.setBackground(shape(0xca211f28,15));pad(immersionHint,10,5);
         controls.addView(immersionHint,base);
+        ImmersionView fieldView=immersion;TextView fieldHint=immersionHint;
+        View.OnLayoutChangeListener keepReachable=(v,l,t,r,b,ol,ot,or,ob)->{
+            fieldView.resonanceInsets(controls.getPaddingLeft()+d(3),Math.max(exit.getBottom(),appearance.getBottom())+d(3),
+                    controls.getPaddingRight()+d(3),controls.getPaddingBottom()+d(14)+Math.max(d(36),fieldHint.getMeasuredHeight()));
+        };
+        controls.addOnLayoutChangeListener(keepReachable);exit.addOnLayoutChangeListener(keepReachable);appearance.addOnLayoutChangeListener(keepReachable);fieldHint.addOnLayoutChangeListener(keepReachable);
         immersionScreen.addView(controls,new FrameLayout.LayoutParams(FULL,FULL));stage.addView(immersionScreen,new FrameLayout.LayoutParams(FULL,FULL));
         if(Build.VERSION.SDK_INT>=33){
             immersiveBack=this::closeImmersion;
@@ -298,21 +310,28 @@ public final class MainActivity extends Activity {
     }
     private void immersionOptions(FrameLayout controls){
         if(immersion==null||appearanceDialog!=null)return;
-        boolean printed=ui.getBoolean("immersion_print",false);
+        ImmersionStyle current=immersionStyle();
         LinearLayout form=fields();RadioGroup options=new RadioGroup(this);
-        RadioButton cloth=new RadioButton(this),press=new RadioButton(this);
-        for(RadioButton b:new RadioButton[]{cloth,press}){
-            b.setId(View.generateViewId());b.setText(b==cloth?"Полотно":"Печатный ритм");
+        for(ImmersionStyle style:ImmersionStyle.values()){
+            RadioButton b=new RadioButton(this);b.setTag(style);b.setId(View.generateViewId());b.setText(style.label);
             b.setTextSize(16);b.setTextColor(color(R.color.sw_on_surface));b.setMinHeight(d(48));
             options.addView(b,new RadioGroup.LayoutParams(FULL,WR));
+            if(style==current)options.check(b.getId());
         }
-        options.check((printed?press:cloth).getId());
-        options.setOnCheckedChangeListener((group,id)->{
-            boolean value=id==press.getId();
-            ui.edit().putBoolean("immersion_print",value).apply();
-            if(immersion!=null)immersion.setPrinted(value);
+        Button reset=new Button(this);reset.setText("Сбросить фигуры");reset.setAllCaps(false);reset.setMinimumHeight(d(48));
+        reset.setTextColor(color(R.color.sw_secondary));reset.setBackground(surface(color(R.color.sw_surface_high),16));
+        reset.setOnClickListener(v->{
+            if(immersion!=null){immersion.resetFigures();toast("Фигуры на исходных местах");}
         });
-        add(form,options);gap(form,8);
+        reset.setVisibility(current==ImmersionStyle.RESONANCE?View.VISIBLE:View.GONE);
+        options.setOnCheckedChangeListener((group,id)->{
+            RadioButton choice=group.findViewById(id);if(choice==null)return;
+            ImmersionStyle value=(ImmersionStyle)choice.getTag();
+            ui.edit().putString("immersion_style",value.key).apply();
+            reset.setVisibility(value==ImmersionStyle.RESONANCE?View.VISIBLE:View.GONE);
+            if(immersion!=null){immersion.setStyle(value);refresh();}
+        });
+        add(form,options);add(form,reset);gap(form,8);
         Switch night=new Switch(this);night.setText("Ночной режим");night.setTextSize(15);
         night.setTextColor(color(R.color.sw_on_surface));night.setTrackTintList(null);night.setThumbTintList(null);
         night.setTrackResource(R.drawable.sw_switch_track);night.setThumbResource(R.drawable.sw_switch_thumb);
@@ -653,7 +672,9 @@ public final class MainActivity extends Activity {
             immersionWasPlaying=playing;
             boolean hint=!nightArt&&(!playing||SystemClock.elapsedRealtime()<gestureHintUntil);
             immersionHint.setVisibility(hint?View.VISIBLE:View.GONE);
-            if(hint)text(immersionHint,loading?"Готовим звук…":playing?"Потяни узор и отпусти. Коснись, чтобы создать складку.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
+            if(hint)text(immersionHint,loading?"Готовим звук…":immersion.isResonance()
+                    ?(playing?"Перетащи фигуру. Два касания фона вернут все на место.":"Пауза. Фигуры можно перетаскивать и без звука.")
+                    :playing?"Потяни узор и отпусти. Коснись, чтобы создать складку.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
         }
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}

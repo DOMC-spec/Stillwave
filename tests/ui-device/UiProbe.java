@@ -60,11 +60,13 @@ public final class UiProbe extends Instrumentation {
                 require(exit!=null&&exit.getHeight()>=dp(48),"Missing accessible immersive exit");
                 tap("Вид погружения и ночной режим");
             });
+            requireCheckedDialog("Резонанс");clickInDialog("Сбросить фигуры");
             clickInDialog("Печатный ритм");clickInDialog("Ночной режим");clickInDialog("Готово");
             idle(()->activity.onBackPressed());
             idle(()->{tap("Погружение");tap("Вид погружения и ночной режим");});
             requireCheckedDialog("Печатный ритм");requireCheckedDialog("Ночной режим");
-            clickInDialog("Полотно");clickInDialog("Ночной режим");clickInDialog("Готово");
+            clickInDialog("Полотно");requireCheckedDialog("Полотно");clickInDialog("Резонанс");requireCheckedDialog("Резонанс");
+            clickInDialog("Ночной режим");clickInDialog("Готово");
             idle(()->activity.onBackPressed());
             idle(()->{require(button("Погружение").isShown(),"Back failed to restore scene");tap("Микшер");});
             awaitService();

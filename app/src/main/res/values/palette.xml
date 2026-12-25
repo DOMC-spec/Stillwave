@@ -11,4 +11,11 @@
     <color name="sw_nav">#211F24</color>
     <color name="sw_selected_surface">#39313E</color>
     <color name="sw_track">#514955</color>
+    <color name="sw_res_paper">#19151E</color>
+    <color name="sw_res_violet">#DABCF4</color>
+    <color name="sw_res_rose">#EAACC7</color>
+    <color name="sw_res_peach">#F4C5A5</color>
+    <color name="sw_res_mid">#A78DBD</color>
+    <color name="sw_res_deep">#77608A</color>
+    <color name="sw_res_mauve">#7F6380</color>
 </resources>

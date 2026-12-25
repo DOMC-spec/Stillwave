@@ -11,4 +11,11 @@
     <color name="sw_nav">@android:color/system_neutral1_800</color>
     <color name="sw_selected_surface">@android:color/system_accent3_700</color>
     <color name="sw_track">@android:color/system_neutral2_400</color>
+    <color name="sw_res_paper">@android:color/system_neutral2_900</color>
+    <color name="sw_res_violet">@android:color/system_accent1_200</color>
+    <color name="sw_res_rose">@android:color/system_accent2_200</color>
+    <color name="sw_res_peach">@android:color/system_accent3_200</color>
+    <color name="sw_res_mid">@android:color/system_accent1_400</color>
+    <color name="sw_res_deep">@android:color/system_accent1_600</color>
+    <color name="sw_res_mauve">@android:color/system_accent2_500</color>
 </resources>
