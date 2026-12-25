@@ -1,14 +1,24 @@
-# Local implementation graph
+# Локальный трекер реализации Stillwave
 
-| Ticket | Work | Prerequisites | Plan |
+Граф задач и фактическое состояние на интегрированном коде `80432ee` (включает `2b1158a`). Статус «Реализовано» означает наличие кода/документов, а не прохождение всех системных и физических тестов. При переносе в GitHub не закрывать незавершённые проверки лишь потому, что написан код.
+
+| Задача | Работа | Зависит от | Состояние / доказательства |
 |---|---|---|---|
-| SW-01 | Ask Matt and spec/acceptance/file map | — | interviewer |
-| SW-02 | Android SDK, reproducible Gradle/direct build, signing | — | toolchain |
-| SW-03 | CC0 nonmusical audio catalog and license evidence | — | audio assets |
-| SW-04 | Playback engine/media service and clock/timer logic | SW-01 | playback |
-| SW-05 | Original Material-inspired UI and settings/presets | SW-01 | UI |
-| SW-06 | One-shot gradual wake alarm and permission handling | SW-01, SW-04 | toolchain/UI |
-| SW-07 | Integrate, build, review Standards + Spec, fix | SW-02–06 | independent review |
-| SW-08 | Test report and signed installable APK; source delivery | SW-07 | coordinator |
+| SW-01 | Ask Matt, интервью, спецификация, приёмка и карта файлов | — | **Выполнено локально.** `d486762` + уточнение `67c655b`; SPEC.md, FILE-MAP.md, ACCEPTANCE.md. |
+| SW-02 | SDK, сборка, подпись | — | **Частично проверено.** `846e096`: есть Gradle wrapper и независимый Linux-скрипт; debug APK собран, подпись v2/v3 проходит. Полная Gradle-сборка не подтверждена. |
+| SW-03 | Шесть CC0-файлов, источники, обработка и проверки | — | **Выполнено на уровне файлов.** `cfba140`, AUDIO-LICENSES.md, audio-manifest.json; реально включены все шесть записей. `80432ee`: учтён общий запас по уровню. Субъективное качество стыков на телефоне не проверено. |
+| SW-04 | Движок, медиасессия, адаптация и таймеры | SW-01 | **Реализовано, ядро проверено.** `772b3a5`, `2b1158a`; 18/18 сценариев PlaybackCoreTest. Android runtime, аудиофокус, блокировка экрана и качество звука ещё требуют проверки. |
+| SW-05 | Тёмный оригинальный UI, микшер и коллекция | SW-01 | **Реализовано, данные проверены.** `dba7914`, `2b1158a`; MixPresetTest (roundtrip + невалидные данные) проходит. Вид и интерактивность на физическом Pixel не подтверждены. |
+| SW-06 | Одноразовый мягкий будильник и разрешения | SW-01, SW-04 | **Реализовано, расчёт времени/валидация проверены.** `a8a2f6b`, `6c0fb38`, `79bc8ca`, `ec75d97`, `566a01e`, `80432ee`; 13 сценариев AlarmTimeTest проходят, включая DST, повторное подтверждение и недействительные заявки. Реальное пробуждение в фоне/Doze не подтверждено. |
+| SW-07 | Интеграция, сборка, раздельные Standards + Spec review, исправления | SW-02–06 | **Интеграция и JVM-сценарии выполнены.** Подписанный APK проверен, код `80432ee`. Окончательный статус двух осей ревью и Android-проверок должен отражать фактический итог в TEST-REPORT.md; здесь не закрывается заочно. |
+| SW-08 | Отчёт, подпись APK и передача исходников | SW-07 | **APK собран и проверен; доставка и финальная сводка требуют подтверждения.** Публикация GitHub и запуск на физическом телефоне этим документом не подтверждены. |
 
-Evidence and actual outcome will be recorded in TEST-REPORT.md; this is a plan, not a closed tracker.
+### Повторная локальная проверка для этого статуса
+
+- `./tools/test-playback.sh`: 18 сценариев, exit 0.
+- `./tools/test-ui-mixes.sh`: roundtrip/invalid-data, exit 0.
+- `./tools/test-alarm.sh`: 13 сценариев, exit 0.
+- `apksigner verify --verbose` на `Stillwave-debug.apk`: действительны схемы v2 и v3, один подписант.
+- `aapt2 dump badging`: пакет io.domc.stillwave, 1.0.0 (1), min API 26, target API 35. Разрешения: foreground service, media playback, wake lock и exact alarm; INTERNET отсутствует.
+
+Эти проверки не подтверждают запуска APK на Android. Порядок испытаний: [ACCEPTANCE.md](ACCEPTANCE.md). Дальнейшие задачи с конкретной приёмкой и сопоставлением с локальной историей: [GITHUB-ISSUES.md](GITHUB-ISSUES.md). Финальная сводка должна ссылаться на фактически проверенную ревизию/артефакт.
