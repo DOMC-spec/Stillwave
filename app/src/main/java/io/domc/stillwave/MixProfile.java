@@ -9,10 +9,11 @@ final class MixProfile {
     static final int OCEAN=1, WHITE_NOISE=4, SLEEP_MUSIC=6, WAKE_MUSIC=7;
     // The four optional recorded scores stay separate from the live melody axis.
     static final int RECORDED_SLEEP=14, RECORDED_RELAX=15, SLEEP_RECORDING=16, WAKE_RECORDING=17;
-    private static final String[] NAMES={"focus","relax","sleep","nature"};
+    private static final String[] NAMES={"focus","relax","sleep","nature","walk"};
     private static final float[][] PRESETS={
         {.58f,0,.24f,.12f,.18f,0,.24f,0}, {.20f,.68f,.36f,.18f,0,0,.32f,0},
-        {.65f,.30f,0,.20f,0,.38f,.38f,0}, {.22f,.13f,.64f,.37f,0,0,0,0}
+        {.65f,.30f,0,.20f,0,.38f,.38f,0}, {.22f,.13f,.64f,.37f,0,0,0,0},
+        {0,0,.12f,.09f,0,0,.62f,0}
     };
     private static final float[][] ADAPT={
         {1.04f,1f,1.10f,.98f,1f,.96f,1,1}, {1,1,1,1,1,1,1,1},
@@ -47,7 +48,7 @@ final class MixProfile {
     }
     /** Only the two live scores implement the wake soundtrack control. Explicit recorded layers stay selected. */
     boolean useWake(String id,float[] custom,float wakeMusic){
-        if(!valid(wakeMusic))return false;
+        if(!valid(wakeMusic)||"walk".equals(id))return false;
         if(!(custom==null?usePreset(id,true):apply(id,custom)))return false;
         set(SLEEP_MUSIC,0);set(WAKE_MUSIC,wakeMusic);
         return true;

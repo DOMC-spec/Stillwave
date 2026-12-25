@@ -14,7 +14,7 @@ final class MixPreset {
         if(!(stored instanceof String))return null;
         String text=(String) stored;
         if(text.length()>100)return null;String[] a=text.split("\\|",-1);
-        if(a.length!=3||!validScene(a[1]))return null;
+        if(a.length!=3||!validScene(a[1])||("walk".equals(a[1])&&!"3".equals(a[0])))return null;
         int count="1".equals(a[0])?6:"2".equals(a[0])?8:"3".equals(a[0])?MixProfile.KEYS.length:0; if(count==0)return null;
         String[] parts=a[2].split(",",-1);if(parts.length!=count)return null;
         // Missing layers in six- and eight-channel legacy presets must stay muted, including in Sleep.
@@ -22,5 +22,5 @@ final class MixPreset {
         try{for(int i=0;i<count;i++){int n=Integer.parseInt(parts[i]);if(n<0||n>100)return null;levels[i]=n/100f;}}
         catch(NumberFormatException e){return null;}return new MixPreset(a[1],levels);
     }
-    private static boolean validScene(String s){return "focus".equals(s)||"relax".equals(s)||"sleep".equals(s)||"nature".equals(s);}
+    private static boolean validScene(String s){return "focus".equals(s)||"relax".equals(s)||"sleep".equals(s)||"nature".equals(s)||"walk".equals(s);}
 }
