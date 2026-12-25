@@ -20,3 +20,12 @@
 | APK и архив исходников | Один устанавливаемый файл и код без локальных кэшей, SDK и закрытых ключей. Хеши для проверки передачи. | Собранная и проверенная версия |
 
 **Порядок:** (1) модель и публичные интерфейсы + параллельно проверенные записи и основа сборки; (2) движок/служба и UI поверх согласованного контракта; (3) интеграция, подписанный APK и проверка состава/подписи; (4) раздельное ревью требований и качества, исправления, повторные проверки. Помечать отказавшие и недоступные проверки отдельно от пройденных.
+
+## Добавления версии 1.1
+
+- `BalanceMixerView.java`, `BalanceAxes.java`, `MixerPresentation.java` — альтернативный микшер, его математика и локальный выбор вида.
+- `MaterialSlider.java`, `res/values/palette.xml`, `res/values-v31/palette.xml`, `res/layout/selector_caption.xml`, `res/drawable/sw_*` — токены Material You, центрирование и стили контролов.
+- `PlaybackOutput.java` — отдельная общая громкость, огибающая и политика аудиофокуса.
+- `res/raw/sleep_music.ogg`, `res/raw/wake_music.ogg`, `docs/music/`, `tools/render_music.py` — оригинальные музыкальные фоны, их происхождение и воспроизводимый рендер.
+- `tests/adversarial/`, `tests/ui-device/`, `tools/test-balance-axes.sh`, `tools/test-output-controls.sh`, `tools/check_packaged_audio.py` — дополнительные независимые проверки, в том числе тестовый Android instrumentation APK (не часть выпуска).
+- `docs/UPDATE-1.1-SPEC.md`, `docs/TEST-REPORT-1.1.md` — новые критерии и фактические результаты.

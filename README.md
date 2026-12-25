@@ -69,6 +69,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 ./tools/test-ui-mixes.sh
 ./tools/test-alarm.sh
 ./tools/test-balance-axes.sh
+./tools/test-output-controls.sh
 python3 tests/ui/theme_layout_test.py
 ```
 
@@ -78,7 +79,7 @@ python3 tests/ui/theme_layout_test.py
 
 ## Документация
 
-- [Спецификация](docs/SPEC.md) · [Обновление 1.1](docs/UPDATE-1.1-SPEC.md) · [Карта файлов](docs/FILE-MAP.md) · [Реализация и отложенные проверки](docs/TICKETS.md)
+- [Спецификация](docs/SPEC.md) · [Обновление 1.1](docs/UPDATE-1.1-SPEC.md) · [Отчёт 1.1](docs/TEST-REPORT-1.1.md) · [Карта файлов](docs/FILE-MAP.md) · [Реализация и отложенные проверки](docs/TICKETS.md)
 - [Поведение воспроизведения](docs/PLAYBACK.md) · [Происхождение и лицензии аудио](docs/AUDIO-LICENSES.md)
 
 Шесть природных и шумовых записей имеют CC0-дедикацию; их авторы, источники и обработка перечислены в документации. Приложение не содержит сторонней музыки, не использует облачный генератор, не собирает данные датчиков и не даёт медицинских рекомендаций.
