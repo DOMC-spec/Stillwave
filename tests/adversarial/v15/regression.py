@@ -18,11 +18,11 @@ for name in sorted(files):
     p=Path(name)
     if ((p.parent==Path('tools') and p.match('test-*.sh')) or
         (p.parent==Path('tests/adversarial') and p.suffix=='.sh') or
-        (p.parent==Path('tests/adversarial/v12') and p.match('*check.sh'))): cmd.append(['bash',name])
+        (p.parent==Path('tests/adversarial/v12') and p.match('*check.sh')) or
+        (p.parent==Path('tests/adversarial/v15') and p.suffix=='.sh')): cmd.append(['bash',name])
 for name in ['tests/ui/theme_layout_test.py','tests/adversarial/v12/resampled_peaks.py','tools/check_expansion.py','tools/check_packaged_audio.py']:cmd.append(['python3',name])
 cmd.append(['python3','tools/make_recorded_envelopes.py','--check'])
 for phase in ['pcm','wire','visual']:cmd.append(['bash','tests/adversarial/v13/run.sh','.',phase])
-cmd.append(['bash','tests/adversarial/v15/run.sh'])
 env=os.environ.copy(); env.update(OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1'); env.setdefault('JAVA_TOOL_OPTIONS','-Xmx150m -XX:ActiveProcessorCount=2')
 def run(c):
     t=time.monotonic(); log=out/('-'.join(c[1:]).replace('/','-')+'.log')
