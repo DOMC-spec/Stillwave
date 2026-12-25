@@ -152,6 +152,14 @@ final class MixerEngine {
         ramp.toLayer(i,v,now,duration);
         if(opening!=null){wanted[i]=v>0;updatePreparation();}
     }
+    /** Publish the whole edit before preparation can notify the service. Equal targets keep their ramps. */
+    void editLayers(float[] before,float[] after,long now,long duration){
+        for(int i=0;i<after.length;i++)if(before[i]!=after[i]){
+            ramp.toLayer(i,after[i],now,duration);
+            if(opening!=null)wanted[i]=after[i]>0;
+        }
+        updatePreparation();
+    }
     private static final long RECORDING_ATTACK_MS=120;
     boolean moving(long now){
         if(ramp.moving(now))return true;
