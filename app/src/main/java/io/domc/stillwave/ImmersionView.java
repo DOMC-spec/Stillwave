@@ -10,13 +10,14 @@ import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
 
-/** Offline illustration driven by the live mix settings, not an audio waveform.
+/** Offline kinetic print driven by the live mix settings, not an audio waveform.
  * The activity owns accessible controls, transport and the window's fullscreen state. */
 final class ImmersionView extends View {
-    private static final long FRAME_MS=64; // intentionally quiet (at most about 16 fps)
+    private static final long FRAME_MS=36; // 27.8 logical fps, actual display frames follow vsync
     private final ImmersionArt art=new ImmersionArt(MixProfile.KEYS);
     private final ImmersionArt.Motion motion=new ImmersionArt.Motion();
     private final CanvasInk ink=new CanvasInk();
+    private long nextFrame;
     private boolean active=true,attached,aggregateVisible,playing,frameQueued;
     private final Runnable frame=()->{
         frameQueued=false;
@@ -43,6 +44,7 @@ final class ImmersionView extends View {
     private boolean syncClock(long now){
         boolean visible=visibleNow();
         boolean changed=motion.update(now,visible,visible&&playing&&ValueAnimator.areAnimatorsEnabled(),playing,art.hasEnergy());
+        if(changed)nextFrame=0;
         if(!motion.running()&&frameQueued){removeCallbacks(frame);frameQueued=false;}
         return changed;
     }
@@ -81,7 +83,14 @@ final class ImmersionView extends View {
         }finally{
             ink.canvas=null;canvas.restoreToCount(saved);
         }
-        if(motion.running()&&!frameQueued){frameQueued=postDelayed(frame,FRAME_MS);}
+        if(motion.running()&&!frameQueued){
+            // Pace by deadlines, not by the sum of render time + delay + waiting for
+            // vsync. After a stall, skip missed frames rather than posting a burst.
+            long done=SystemClock.uptimeMillis();
+            if(nextFrame==0)nextFrame=now+FRAME_MS;
+            if(nextFrame<=done)nextFrame+=((done-nextFrame)/FRAME_MS+1)*FRAME_MS;
+            frameQueued=postDelayed(frame,nextFrame-done);
+        }
     }
 
     /** Reuse one path/paint and rebuild the gradient only on resize/scene change. */

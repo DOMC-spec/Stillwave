@@ -1,7 +1,7 @@
 package io.domc.stillwave;
 
-/** Original print-like landscapes. Geometry is in points (360 across the short edge);
- * no bitmaps, samples, FFTs, sensors or generated media are needed. */
+/** Kinetic intaglio: a single moving sheet, cut into softly lit contour bands.
+ * Geometry is in points (360 across the short edge); no bitmap, sensor or waveform. */
 final class ImmersionArt {
     interface Ink {
         void sky(float w,float h,int top,int horizon,int bottom);
@@ -13,16 +13,38 @@ final class ImmersionArt {
         void disc(float x,float y,float r,int argb);
     }
     private static final int FOCUS=0,COAST=1,SLEEP=2,GROVE=3,DAWN=4;
-    // Sky, horizon, lower sky, light, distant land, middle land, near land, water/ink.
+    // Ground (three stops), shadow, broad face, reflected edge, bright thread, patina.
     private static final int[][] PALETTES={
-        {0xff211f32,0xffa16e67,0xff483a49,0xffffdab2,0xff997570,0xff72555b,0xff4c3b4a,0xff302a39},
-        {0xff182738,0xff88a4a8,0xff374c5b,0xffffe0b5,0xff78919a,0xff536f7e,0xff314e60,0xff223747},
-        {0xff11162c,0xff66668b,0xff302f52,0xffe6daee,0xff655f80,0xff47435e,0xff322f49,0xff201e34},
-        {0xff1a3033,0xff95a998,0xff405d59,0xffeed9a3,0xff7c9786,0xff526f65,0xff344f49,0xff203933},
-        {0xff353048,0xffe1a383,0xff716576,0xffffe5b4,0xffbe948e,0xff99777f,0xff69596b,0xff493d55}
+        {0xff110f1b,0xff291923,0xff13111c,0xff3a2638,0xff97524f,0xffd88b78,0xfff3c4a4,0xff945b8b},
+        {0xff09171f,0xff102b34,0xff101920,0xff183c48,0xff337981,0xff71b3aa,0xffc7e4c9,0xff4777a0},
+        {0xff10101e,0xff1d1b32,0xff111321,0xff2e2a47,0xff5d547c,0xff9285ae,0xffd4bfd8,0xff526286},
+        {0xff101a19,0xff1e2b27,0xff101a1a,0xff263c38,0xff527e6a,0xff96af81,0xffdfe2a6,0xff629a9e},
+        {0xff1c1323,0xff302035,0xff1d1723,0xff483142,0xffa26367,0xffe6a878,0xfff5d6a5,0xffa276ac}
     };
+    // Stable per-scene framing includes the outer construction arcs over a full
+    // motion cycle. No auto-fitting every frame (which would make the print pump).
+    private static final float[] HALF_X={1.65f,1.10f,1.34f,1.32f,1.10f},
+        HALF_Y={1.48f,1.38f,1.32f,1.36f,1.12f},
+        CENTER_X={.32f,.03f,.16f,.09f,-.02f},CENTER_Y={-.12f,.06f,-.08f,.05f,.31f};
     private static final int RAIN=0,WATER=1,TREES=2,WIND=3,GRAIN=4,FIRE=5,MUSIC=6,CHANNELS=7;
-    private static final float[] ORB_X={.67f,.60f,.70f,.38f,.49f},ORB_Y={.42f,.43f,.36f,.42f,.48f};
+    // Values repeat at the seam (last knot == first). Cubic interpolation makes 32 knots
+    // sufficient on a long edge as well. Two fixed rows serve the entire mesh.
+    private static final int KNOTS=32, BANDS=20;
+    private static final double TAU=2*Math.PI;
+    private static final float[] C=new float[KNOTS+1],S=new float[KNOTS+1],
+        C2=new float[KNOTS+1],S2=new float[KNOTS+1],C3=new float[KNOTS+1],S3=new float[KNOTS+1],
+        FAN_C=new float[KNOTS+1],FAN_S=new float[KNOTS+1];
+    static{
+        for(int i=0;i<=KNOTS;i++){
+            double a=TAU*(i%KNOTS)/KNOTS;
+            C[i]=(float)Math.cos(a); S[i]=(float)Math.sin(a);
+            C2[i]=(float)Math.cos(2*a); S2[i]=(float)Math.sin(2*a);
+            double f=1.6*Math.PI*i/KNOTS;FAN_C[i]=(float)Math.cos(f);FAN_S[i]=(float)Math.sin(f);
+            C3[i]=(float)Math.cos(3*a); S3[i]=(float)Math.sin(3*a);
+        }
+    }
+    private final Contour first=new Contour(),second=new Contour();
+    private float turn,breath,drift,pace,lean,stretchX,stretchY,cx,cy,cosTilt,sinTilt;
     private final float[] energy=new float[CHANNELS],pending=new float[CHANNELS];
     private final int[] groups;
     private int scene=FOCUS;
@@ -79,128 +101,145 @@ final class ImmersionArt {
     boolean hasEnergy(){return lit;}
     private static float clamp(float x){return x>0?Math.min(1,x):0;}
     private static float sin(double x){return (float)Math.sin(x);}
-    private static float fract(float x){return x-(float)Math.floor(x);}
-    private static float seed(int i,int spice){
-        int n=(i+1)*0x1f1f1f1f+spice*0xd1b54a35;
-        n=(n^(n>>>16))*0x7feb352d;n=(n^(n>>>15))*0x846ca68b;
-        return ((n^(n>>>16)) & 65535)/65536f;
-    }
+    private static float cos(double x){return (float)Math.cos(x);}
     private static int tint(int rgb,float alpha){
         return (rgb&0xffffff)|(Math.round(255*clamp(alpha))<<24);
     }
-    private static void line(Ink g,float x,float y,float endX,float endY,int color,float width){
-        g.begin(x,y);g.line(endX,endY);g.stroke(color,width);
+    private static int blend(int a,int b,float f){
+        f=clamp(f);
+        int r=(a>>16)&255,g=(a>>8)&255,k=a&255;
+        return 0xff000000|(Math.round(r+(((b>>16)&255)-r)*f)<<16)
+            |(Math.round(g+(((b>>8)&255)-g)*f)<<8)|Math.round(k+((b&255)-k)*f);
     }
+
+    /** One row of the loom. Reversible paths close each band without storing a mesh. */
+    private static final class Contour{
+        final float[] x=new float[KNOTS+1],y=new float[KNOTS+1];
+        void start(Ink ink,int i){ink.begin(x[i],y[i]);}
+        void trace(Ink ink,int from,int to,boolean loop){
+            int dir=to>from?1:-1;
+            for(int i=from;i!=to;i+=dir){
+                int j=i+dir,prev=i-dir,after=j+dir;
+                if(prev<0)prev=loop?KNOTS-1:0;
+                if(prev>KNOTS)prev=loop?1:KNOTS;
+                if(after<0)after=loop?KNOTS-1:0;
+                if(after>KNOTS)after=loop?1:KNOTS;
+                ink.cubic(x[i]+(x[j]-x[prev])/6,y[i]+(y[j]-y[prev])/6,
+                          x[j]-(x[after]-x[i])/6,y[j]-(y[after]-y[i])/6,x[j],y[j]);
+            }
+        }
+    }
+
     void draw(Ink g,float w,float h,float t){
         if(w<=0||h<=0)return;
         int[] c=PALETTES[scene];
         g.sky(w,h,c[0],c[1],c[2]);
-        float sx=w*ORB_X[scene],sy=h*ORB_Y[scene],sr=scene==SLEEP?18f:scene==GROVE?22f:31f;
-        g.disc(sx,sy,sr*2.7f,tint(c[3],.035f+.035f*energy[MUSIC]));
-        g.disc(sx,sy,sr*1.65f,tint(c[3],.052f+.04f*energy[MUSIC]));
-        if(scene==SLEEP){ // hand-drawn crescent, open sky visible within the curve
-            g.begin(sx-11,sy-15);g.cubic(sx-19,sy+8,sx+3,sy+19,sx+16,sy+5);
-            g.cubic(sx+7,sy+31,sx-33,sy+19,sx-11,sy-15);g.fill(c[3]);
-            for(int i=0;i<43;i++)g.disc(w*seed(i,2),h*(.12f+.37f*seed(i,3)),i%5==0?.86f:.54f,tint(c[3],.34f+seed(i,4)*.32f));
-        }else g.disc(sx,sy,sr,c[3]);
+        boolean loop=scene!=COAST&&scene!=DAWN;
+        // The entire print has one transport-owned clock. Night damps excursions, not
+        // elapsed time: the view can switch back without restarting or catching up.
+        float speed=scene==SLEEP?.16f:scene==COAST?.36f:scene==DAWN?.39f:.44f;
+        double time=t*(double)speed;
+        float amp=night?.31f:1f;
+        turn=amp*sin(time); breath=amp*sin(time*.71); drift=amp*sin(time*1.23);
+        pace=amp*sin(time*.49); lean=amp*sin(time*.85);
+        stretchX=Math.min(w*.46f,h*.83f)/HALF_X[scene];
+        stretchY=Math.min(h*.44f,w*.65f)/HALF_Y[scene];
+        cx=w*.5f+stretchX*(.047f*drift-CENTER_X[scene]);
+        cy=h*.5f+stretchY*(.045f*breath-CENTER_Y[scene]);
+        boolean wide=w>h;
+        float angle;
+        switch(scene){
+            case COAST: angle=wide?-.13f:-.68f;break;
+            case SLEEP: angle=wide?-.26f:-.38f;break;
+            case GROVE: angle=wide?.12f:-.20f;break;
+            case DAWN: angle=wide?-.07f:.18f;break;
+            default: angle=wide?-.25f:-.48f;
+        }
+        angle+=(.15f+.065f*energy[WIND])*lean;
+        cosTilt=cos(angle);sinTilt=sin(angle);
 
-        // Long, widely spaced arcs; a halo, not a purported audio waveform.
-        float song=energy[MUSIC];
-        if(song>0)for(int i=0;i<3;i++){
-            float r=sr+9+i*6+sin(t*.19+i)*1.5f;
-            g.begin(sx-r,sy);g.cubic(sx-r,sy-r*.56f,sx-r*.56f,sy-r,sx,sy-r);
-            g.cubic(sx+r*.56f,sy-r,sx+r,sy-r*.56f,sx+r,sy);
-            g.stroke(tint(c[3],song*(.42f-i*.075f)),.8f);
-        }
-        for(int k=0;k<4;k++){
-            g.begin(-2,h+2);
-            for(int i=0;i<=80;i++){float u=i/80f;g.line((w+4)*u-2,ridge(u,k,h,t));}
-            g.line(w+2,h+2);g.fill(c[4+k]);
-            if(scene==GROVE||energy[TREES]>0){
-                float trees=scene==GROVE?.44f+.56f*energy[TREES]:energy[TREES];
-                treeBand(g,w,h,t,k,trees,c[4+k]);
+        // A broken construction contour floats outside the denser cut. Its gaps are
+        // intentional: quiet negative space, rather than a loop of orbiting particles.
+        contour(first,1.15f);
+        first.start(g,3);first.trace(g,3,13,loop);g.stroke(tint(c[6],.23f),.65f);
+        first.start(g,15);first.trace(g,15,29,loop);g.stroke(tint(c[7],.45f),.65f);
+        g.disc(first.x[13],first.y[13],1.35f,tint(c[6],.7f));
+
+        Contour prev=first,curr=second;
+        contour(prev,0);
+        for(int i=1;i<=BANDS;i++){
+            float v=i/(float)BANDS;
+            contour(curr,v);
+            prev.start(g,0);prev.trace(g,0,KNOTS,loop);
+            g.line(curr.x[KNOTS],curr.y[KNOTS]);
+            curr.trace(g,KNOTS,0,loop);
+            // Laminae share their edges. Each crest has a colored face, a deeper
+            // reverse side and fine engraved highlights instead of a uniform wireframe.
+            float crest=.5f+.5f*cos(TAU*(v*1.42-.27+.064*breath));
+            int face=blend(c[3],c[4],.15f+crest*.72f);
+            face=blend(face,c[7],(.07f+.16f*energy[TREES])*(1-crest));
+            if(i==6||i==7)face=blend(face,c[5],.26f+.18f*energy[FIRE]);
+            g.fill(tint(face,.83f));
+            curr.start(g,0);curr.trace(g,0,KNOTS,loop);
+            boolean selvage=i==1||i==BANDS;
+            int edge=blend(c[5],c[6],.16f+.53f*crest+.19f*energy[MUSIC]);
+            g.stroke(tint(edge,selvage?.77f:.24f+.32f*crest+.12f*energy[GRAIN]),
+                selvage?1.12f:.55f+.18f*energy[RAIN]);
+            // Selective specular seams extend only along a fraction of the fabric.
+            if(i==6||i==15){
+                int a=i==6?3:18,b=i==6?12:26;
+                curr.start(g,a);curr.trace(g,a,b,loop);
+                g.stroke(tint(c[6],.54f+.20f*energy[FIRE]),.95f);
             }
+            Contour tmp=prev;prev=curr;curr=tmp;
         }
-        // Curved engravings along the near dunes distinguish them from the open lake.
-        if(scene==FOCUS||scene==SLEEP||scene==GROVE||scene==DAWN){
-            for(int i=1;i<=5;i++){
-                for(int j=0;j<=38;j++){
-                    float u=j/38f,y=ridge(u,3,h,t)+i*4.5f+3*sin(u*6+i*.24f);
-                    if(j==0)g.begin(0,y);else g.line(w*u,y);
+        if(night){g.begin(0,0);g.line(w,0);g.line(w,h);g.line(0,h);g.fill(0xb8000000);}
+    }
+
+    /** v follows the warp; i follows the weft. Closed shapes share a smooth seam.
+     * Scene-specific geometry, not a palette swap: twist, current, shell, bloom, fan. */
+    private void contour(Contour row,float v){
+        float d=2*v-1, swell=.16f*breath+.025f*pace, curl=.19f*turn+.10f*energy[WATER];
+        float skew=.12f*energy[WIND], ridge=.06f*energy[TREES];
+        double orientation=scene==GROVE?v*(1.56f+.32f*turn):(-.92+.32*v+.09*turn)*Math.PI;
+        float rc=(scene==GROVE||scene==DAWN)?cos(orientation):0,rs=(scene==GROVE||scene==DAWN)?sin(orientation):0;
+        for(int i=0;i<=KNOTS;i++){
+            float u=i/(float)KNOTS,c=C[i],s=S[i],c2=C2[i],s2=S2[i],c3=C3[i],s3=S3[i];
+            float x,y;
+            switch(scene){
+                case COAST: { // a serpentine, tapered silk cut on the bias
+                    float taper=4*u*(1-u),broad=.39f+swell+ridge;
+                    x=(u-.5f)*1.92f+(.15f+curl)*s2+.045f*drift*s+d*taper*(.12f+.21f*c2);
+                    y=(broad*s+.16f*c2+.14f*turn*c)+d*taper*(.24f+.19f*s+.09f*lean*c2+skew);
+                    break;
                 }
-                g.stroke(tint(c[3],.12f-i*.012f),.65f);
+                case SLEEP: { // a quiet, asymmetric shell with an off-centre aperture
+                    float radius=.24f+.67f*v;
+                    x=radius*(c+.135f*c2+(.075f+curl*.42f)*s3)-.19f*(1-v)+v*.10f*turn;
+                    y=radius*(.86f*s+.14f*s2+(.05f+ridge)*c3)+.19f*(1-v)+v*(.09f*breath*c2+skew*s);
+                    break;
+                }
+                case GROVE: { // three interleaved lobes; the crest winds from core to rim
+                    float radius=(.28f+.47f*v)*(1+(.23f+ridge)*c3*rc
+                            +(.23f+ridge)*s3*rs+(.09f+curl*.5f)*s2);
+                    x=radius*c+.13f*(1-v)+.08f*breath*s2*v;
+                    y=radius*s-.16f*(1-v)+v*(.07f*drift*c2+skew*c);
+                    break;
+                }
+                case DAWN: { // open spiral fan; each cut peels from the same fold
+                    float radius=(.20f+.70f*u)*(.65f+.44f*v);
+                    x=radius*(FAN_C[i]*rc-FAN_S[i]*rs)+(.12f+.09f*drift)*(1-u)+.11f*d;
+                    y=radius*(FAN_S[i]*rc+FAN_C[i]*rs)+(.28f+.10f*breath)*d+(.10f+ridge+skew)*u*s;
+                    break;
+                }
+                default: { // a saddle with a half-shadow at the fold (a flattened torus)
+                    float twist=.22f*c+.17f*s2+curl*s;
+                    x=(.71f+d*twist)*c+.12f*s2+.11f*drift*s+d*(.13f+ridge)*s;
+                    y=(.51f+d*twist)*s+(.21f+swell)*c2+d*(.18f*c2+.14f*s+skew*c);
+                }
             }
-        }
-        water(g,w,h,t,c);
-        air(g,w,h,t,c);
-        if(night){g.begin(0,0);g.line(w,0);g.line(w,h);g.line(0,h);g.fill(0xab000000);}
-    }
-    private float ridge(float u,int k,float h,float t){
-        float drift=lit?sin(.066*t+k*.47)*.015f:0;
-        float z=u+drift*(.3f+k*.14f),height=.54f+k*.067f;
-        float broad=sin(z*6.6+k*1.9+scene*.87);
-        float fine=sin(z*12.3-k*.73+scene*1.3);
-        if(scene==COAST){
-            if(k>=2)return h*(.636f+(k-2)*.054f+.004f*broad);
-            return h*(height+.05f*broad+.015f*fine);
-        }
-        if(scene==SLEEP){
-            float tooth=1-Math.abs(fract(z*(2+k*.3f)+k*.13f)*2-1);
-            return h*(height+.054f*broad+.015f*fine-tooth*.053f);
-        }
-        return h*(height+.051f*broad+.018f*fine);
-    }
-    private void treeBand(Ink g,float w,float h,float t,int k,float strength,int col){
-        if(k==0||k==3||strength<=0)return;
-        for(int i=0;i<46;i++){
-            float u=(i+seed(i,k)*.7f)/46;
-            float x=w*u,y=ridge(u,k,h,t)+1;
-            float canopy=(4+12*seed(i,13))*strength*(.55f+.18f*k);
-            float dx=canopy*.23f,lean=sin(t*.20+u*5)*energy[WIND]*canopy*.075f;
-            g.begin(x-dx,y);g.line(x+lean,y-canopy);g.line(x+dx,y);g.fill(col);
-        }
-    }
-    private void water(Ink g,float w,float h,float t,int[] c){
-        float tide=energy[WATER],weight=scene==COAST?.55f+.45f*tide:tide;
-        if(weight<=0)return;
-        // Reflected light fans out towards the lower edge but never emits flashes.
-        for(int i=0;i<29;i++){
-            float v=i/29f,x=w*ORB_X[scene]+(seed(i,5)-.5f)*(21+v*130);
-            x+=sin(t*.20+i*1.74)*weight*2.7f;
-            float y=h*(.70f+.21f*v),len=(2+seed(i,7)*13)*(1+.6f*v);
-            line(g,x-len,y,x+len,y,tint(c[3],weight*(.27f-.16f*v)),.76f+v*.45f);
-        }
-        for(int i=0;i<19;i++){
-            float x=w*seed(i,14),y=h*(.69f+seed(i,15)*.29f),len=5+26*seed(i,17);
-            g.begin(x-len,y);g.cubic(x-len*.38f,y-1,x+len*.28f,y+2*sin(t*.17+i),x+len,y);
-            g.stroke(tint(c[3],weight*.11f),.68f);
-        }
-    }
-    private void air(Ink g,float w,float h,float t,int[] c){
-        float rain=energy[RAIN];
-        if(rain>0)for(int i=0;i<29;i++){
-            float u=seed(i,20),v=fract(seed(i,21)+t*.028f);
-            float x=w*u+(1-v)*9,y=h*v;
-            float edge=Math.min(1,Math.min(v,1-v)*8);
-            line(g,x,y,x-1.6f,y+4.5f+seed(i,23)*6,tint(c[3],rain*edge*.33f),.79f);
-        }
-        float wind=energy[WIND];
-        if(wind>0)for(int i=0;i<7;i++){
-            float x=w*seed(i,25)+sin(t*.11+i)*9,y=h*(.31f+.3f*seed(i,26));
-            float len=18+24*seed(i,27);
-            g.begin(x-len,y+3);g.cubic(x-len*.3f,y-3,x+len*.32f,y+2,x+len,y-1);
-            g.stroke(tint(c[3],wind*.29f),.83f);
-        }
-        float grain=energy[GRAIN];
-        if(grain>0)for(int i=0;i<51;i++){
-            float x=w*seed(i,29)+sin(t*.14+i*.78f)*1.5f,y=h*(.28f+.47f*seed(i,30));
-            g.disc(x,y,.58f+seed(i,31)*.47f,tint(c[3],grain*(.23f+.29f*seed(i,32))));
-        }
-        float fire=energy[FIRE];
-        if(fire>0)for(int i=0;i<20;i++){
-            float v=fract(seed(i,33)+t*.023f),x=w*(.5f+(seed(i,34)-.5f)*.38f)+sin(t*.22+i)*2;
-            float y=h*(.83f-.35f*v);
-            g.disc(x,y,.86f+.95f*(1-v),tint(0xffffb882,fire*sin(v*Math.PI)*.78f));
+            row.x[i]=cx+stretchX*(cosTilt*x-sinTilt*y);
+            row.y[i]=cy+stretchY*(sinTilt*x+cosTilt*y);
         }
     }
 }

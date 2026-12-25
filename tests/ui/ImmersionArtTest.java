@@ -45,6 +45,82 @@ public final class ImmersionArtTest {
     }
     static int[] pixels(BufferedImage b){return b.getRGB(0,0,b.getWidth(),b.getHeight(),null,0,b.getWidth());}
     static void require(boolean value,String what){if(!value)throw new AssertionError(what);}
+    /** Visible motion must involve the print itself, not just a few tiny particles. */
+    static void visibleMotion(){
+        ImmersionArt art=new ImmersionArt(KEYS);
+        float[] mix=new float[KEYS.length]; Arrays.fill(mix,.55f);
+        for(String scene:new String[]{"focus","relax","sleep","nature","dawn"}){
+            art.update(scene,scene.equals("dawn"),.8f,mix);
+            int[] a=pixels(render(art,240,400,2)),b=pixels(render(art,240,400,4));
+            int moved=0;
+            for(int i=0;i<a.length;i++){
+                int delta=0;
+                for(int s=0;s<24;s+=8)delta+=Math.abs(((a[i]>>s)&255)-((b[i]>>s)&255));
+                if(delta>32)moved++;
+            }
+            require(moved>a.length*.022,scene+" only "+moved+" pixels changed visibly in two seconds");
+        }
+    }
+    /** Observe the ink, not private phase parameters. Path endpoints/control hulls fit
+     * the reading area even on a narrow phone and a wide rotated display. */
+    static final class Geometry implements ImmersionArt.Ink{
+        final float[] points=new float[18000];
+        int n,paths; float left,top,right,bottom;
+        void at(float x,float y){
+            require(Float.isFinite(x)&&Float.isFinite(y),"finite geometry");
+            points[n++]=x;points[n++]=y;left=Math.min(left,x);top=Math.min(top,y);
+            right=Math.max(right,x);bottom=Math.max(bottom,y);
+        }
+        void reset(){n=0;paths=0;left=top=Float.MAX_VALUE;right=bottom=-Float.MAX_VALUE;}
+        public void sky(float w,float h,int a,int b,int c){}
+        public void begin(float x,float y){at(x,y);paths++;}
+        public void line(float x,float y){at(x,y);}
+        public void cubic(float a,float b,float c,float d,float x,float y){at(a,b);at(c,d);at(x,y);}
+        public void fill(int argb){}
+        public void stroke(int argb,float width){}
+        public void disc(float x,float y,float r,int argb){at(x-r,y-r);at(x+r,y+r);}
+    }
+    static void fitAndContinuity(){
+        Geometry a=new Geometry(),b=new Geometry();
+        ImmersionArt art=new ImmersionArt(KEYS);
+        float[] mix=new float[KEYS.length];Arrays.fill(mix,1);
+        for(String scene:new String[]{"focus","relax","sleep","nature","dawn"}){
+            art.update(scene,scene.equals("dawn"),1,mix);
+            for(int[] size:new int[][]{{360,800},{800,360},{360,360}}){
+                int w=size[0],h=size[1];
+                for(int t=0;t<180;t+=3){
+                    a.reset();art.draw(a,w,h,t);
+                    require(a.left>=2&&a.top>=2&&a.right<=w-2&&a.bottom<=h-2,
+                        scene+" crops its contour at "+t+"s, "+w+"x"+h+": "+a.left+","+a.top+" to "+a.right+","+a.bottom);
+                    b.reset();art.draw(b,w,h,t+.036f);
+                    require(a.n==b.n&&a.paths<=90,"bounded paths and no particle respawns");
+                    for(int i=0;i<a.n;i++)
+                        require(Math.abs(b.points[i]-a.points[i])<Math.min(w,h)*.019f,"no one-frame position jump");
+                }
+            }
+        }
+    }
+    static double travel(ImmersionArt art){
+        Geometry a=new Geometry(),b=new Geometry();
+        double total=0;
+        for(int t=0;t<120;t++){
+            a.reset();art.draw(a,360,760,t);b.reset();art.draw(b,360,760,t+.1f);
+            for(int i=0;i<a.n;i++)total+=Math.abs(b.points[i]-a.points[i]);
+        }
+        return total;
+    }
+    static void restrainedMotion(){
+        ImmersionArt art=new ImmersionArt(KEYS);
+        float[] mix=new float[KEYS.length];Arrays.fill(mix,.65f);
+        double focus=0,sleep=0;
+        for(String scene:new String[]{"focus","relax","sleep","nature","dawn"}){
+            art.update(scene,scene.equals("dawn"),.9f,mix);
+            art.night(false);double day=travel(art);art.night(true);double night=travel(art);
+            require(night>0&&night<day*.52,scene+" night must also reduce motion, not only luminance");
+            if(scene.equals("focus"))focus=day;if(scene.equals("sleep"))sleep=day;
+        }
+        require(sleep<focus*.65,"sleep should move more slowly than focus over two minutes");
+    }
     static void motionPauses(){
         ImmersionArt.Motion clock=new ImmersionArt.Motion();
         clock.update(1000,true,true,true,true);
@@ -92,7 +168,7 @@ public final class ImmersionArtTest {
             require(((night[i]>>shift)&255)<=((day[i]>>shift)&255)*.45+1,"night visibly dims each color channel");
         art.night(false);
         require(Arrays.equals(day,pixels(render(art,260,150,0))),"day colors restored exactly");
-        motionPauses();
+        visibleMotion();fitAndContinuity();restrainedMotion();motionPauses();
         System.out.println("Immersion: 4 scenes + wake, 18 mix layers, night luminance, lifecycle/reduced-motion clock");
         if(args.length>0){
             String[] ids={"focus","relax","sleep","nature","dawn"};
