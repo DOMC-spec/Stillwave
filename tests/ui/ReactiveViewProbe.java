@@ -76,26 +76,43 @@ final class ReactiveViewProbe{
     static void resonanceGesture(){
         Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
         v.w=540;v.h=960;v.setStyle(ImmersionStyle.RESONANCE);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();
-        long base=draw(v);float[] start=v.resonanceAnchors();
-        v.onTouchEvent(xy(0,7,168,256));v.onTouchEvent(xy(2,7,190,500));v.onTouchEvent(xy(1,7,190,500));
-        ok(draw(v)!=base&&v.posted.isEmpty(),"direct placement on silent image, no animation");
-        float[] moved=v.resonanceAnchors();
-        ok(moved[0]!=start[0]&&moved[1]!=start[1],"body moved");
-        for(int i=2;i<moved.length;i++)ok(moved[i]==start[i],"neighbor unchanged");
-        // Shape taps and distinct empty taps must never restore.
-        for(int i=0;i<2;i++){v.onTouchEvent(xy(0,3,190,500));v.onTouchEvent(xy(1,3,190,500));SystemClock.time+=50;}
+        s.playing=false;v.setPlayback(s);long base=draw(v);
+        v.onTouchEvent(xy(0,7,168,247));SystemClock.time+=20;v.onTouchEvent(xy(2,7,195,530));
+        long moved=draw(v);ok(moved!=base&&v.posted.isEmpty(),"direct placement on paused image");
+        v.onTouchEvent(xy(1,7,195,530));
+        ok(draw(v)!=base&&v.posted.size()==1,"release schedules spring independently of audio");
+        int reads=m.reads;long last=moved;int frames=0;boolean changed=false;
+        while(!v.posted.isEmpty()&&frames++<86){long f=next(v);changed|=f!=last;last=f;}
+        ok(last==base&&changed&&v.posted.isEmpty()&&m.reads==reads&&frames<86,"finite visible recovery without polling paused audio");
+        // Start another spring; far-apart empty taps must not reset it.
+        v.onTouchEvent(xy(0,7,168,247));SystemClock.time+=20;v.onTouchEvent(xy(2,7,195,530));draw(v);
+        v.onTouchEvent(xy(1,7,195,530));draw(v);
         for(int x:new int[]{15,510}){v.onTouchEvent(xy(0,3,x,875));v.onTouchEvent(xy(1,3,x,875));SystemClock.time+=50;}
-        ok(java.util.Arrays.equals(moved,v.resonanceAnchors()),"double body/far-apart taps reset moved arrangement");
+        ok(draw(v)!=base,"far-apart taps must not reset recovering body");
         v.onTouchEvent(xy(0,3,510,875));v.onTouchEvent(xy(1,3,510,875));
-        ok(java.util.Arrays.equals(start,v.resonanceAnchors())&&draw(v)==base,"double empty resets even when silent");
+        ok(draw(v)==base&&v.posted.isEmpty(),"double empty resets even when paused");
         ValueAnimator.enabled=false;
-        v.onTouchEvent(xy(0,7,168,256));v.onTouchEvent(xy(2,7,420,810));draw(v);
+        v.onTouchEvent(xy(0,7,168,247));v.onTouchEvent(xy(2,7,420,810));
+        ok(draw(v)!=base&&v.posted.isEmpty(),"reduced-motion direct drag");
+        v.onTouchEvent(xy(1,7,420,810));ok(draw(v)==base&&v.posted.isEmpty(),"reduced-motion release immediate");
+        v.onTouchEvent(xy(0,7,168,247));v.onTouchEvent(xy(2,7,420,810));draw(v);
         v.onTouchEvent(xy(3,7,420,810));ok(draw(v)==base&&v.posted.isEmpty(),"cancel in reduced motion");
-        v.onTouchEvent(xy(0,7,168,256));v.onTouchEvent(xy(2,7,420,810));draw(v);
-        v.setCovered(true);v.setCovered(false);ok(draw(v)==base,"dialog cancels uncommitted drag");
-        ValueAnimator.enabled=true;m.now=m.beat;v.setPlayback(s);draw(v);
+        v.onTouchEvent(xy(0,7,168,247));v.onTouchEvent(xy(2,7,420,810));draw(v);
+        v.setCovered(true);v.setCovered(false);ok(draw(v)==base,"dialog cancels drag");
+        ValueAnimator.enabled=true;
+        v.onTouchEvent(xy(0,7,168,247));v.onTouchEvent(xy(2,7,420,810));draw(v);
+        v.onTouchEvent(xy(1,7,420,810));draw(v);ok(!v.posted.isEmpty(),"spring armed");
+        v.setCovered(true);ok(v.posted.isEmpty(),"overlay cancels pending spring frame");
+        v.setCovered(false);ok(draw(v)==base,"overlay restores pose");
+        v.onTouchEvent(xy(0,7,168,247));SystemClock.time+=20;v.onTouchEvent(xy(2,7,420,810));draw(v);
+        v.onTouchEvent(xy(1,7,420,810));draw(v);ok(!v.posted.isEmpty(),"spring armed before system motion preference");
+        ValueAnimator.enabled=false;
+        int inv=v.invalidations;
+        ok(next(v)==base&&v.posted.isEmpty()&&v.invalidations>inv,"reduced motion stops spring and repaints true rest");
+        ValueAnimator.enabled=true;
+        s.playing=true;m.now=m.beat;v.setPlayback(s);draw(v);
         long held=next(v);ok(next(v)!=held&&v.posted.size()==1,"resonance uses existing running gate");
-        s.playing=false;v.setPlayback(s);held=draw(v);int reads=m.reads;SystemClock.time+=60000;
+        s.playing=false;v.setPlayback(s);held=draw(v);reads=m.reads;SystemClock.time+=60000;
         ok(draw(v)==held&&v.posted.isEmpty()&&m.reads==reads,"resonance freeze without polling");
         v.onDetachedFromWindow();
     }
@@ -140,6 +157,6 @@ final class ReactiveViewProbe{
         v.onTouchEvent(xy(0,33,145,50));v.onTouchEvent(xy(1,33,146,50));ok(v.clicks==1,"tap must call accessible click");
         held=draw(v);ok(v.performClick()&&draw(v)!=held,"accessible recenter/ripple must also work");
         v.onDetachedFromWindow();reads=m.reads;draw(v);ok(m.reads==reads&&v.posted.isEmpty(),"detached meter read");
-        System.out.println("PASS: actual View/geometry with fake Android. Overlay, background and rebind freeze; same-envelope lo-fi differs in both styles. No idle redraw/queue, reacquisition, exact freeze and bounded resume; reduced motion, synthetic pointer cancel/multitouch, tap/drag and accessible recenter.");
+        System.out.println("PASS: finite independently timed paused spring, double-tap reset, cancellation and reduced motion. Actual View/geometry with fake Android. Overlay, background and rebind freeze; same-envelope lo-fi differs in both styles. No idle redraw/queue, reacquisition, exact freeze and bounded resume; reduced motion, synthetic pointer cancel/multitouch, tap/drag and accessible recenter.");
     }
 }

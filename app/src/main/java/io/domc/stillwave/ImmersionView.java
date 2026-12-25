@@ -18,12 +18,12 @@ import java.util.function.Supplier;
 final class ImmersionView extends View {
     private static final long FRAME_MS=35; // 28.6 logical fps, actual display frames follow vsync
     private final ImmersionArt art=new ImmersionArt(MixProfile.KEYS);
-    private final ImmersionArt.Motion motion=new ImmersionArt.Motion();
+    private final ImmersionArt.Motion motion=new ImmersionArt.Motion(),springClock=new ImmersionArt.Motion();
     private final CanvasInk ink=new CanvasInk();
     private final ResonanceField field=new ResonanceField();
     private ImmersionStyle style=ImmersionStyle.CLOTH;
     private static final String OLD_DESCRIPTION="Узор погружения. Потяни его во время воспроизведения. После отпускания он плавно вернётся в центр. Нажатие создаёт складку.";
-    private static final String FIELD_DESCRIPTION="Резонанс. Перетащи любую фигуру. Коснись фона для волны. Два касания фона или кнопка в меню Вид вернут фигуры на место.";
+    private static final String FIELD_DESCRIPTION="Резонанс. Потяни любую фигуру за край, чтобы повернуть её. Отпусти, и она упруго вернётся. Коснись фона для волны.";
     private final int slop,doubleSlop;
     private long firstTap=-1,downAt;
     private float firstX,firstY;
@@ -36,7 +36,13 @@ final class ImmersionView extends View {
     private final Runnable frame=()->{
         if(!frameQueued)return;
         frameQueued=false;
-        if(eligible())invalidate();else freeze();
+        if(eligible()||springEligible())invalidate();
+        else{
+            // A system reduced-motion change can happen between the last draw and this
+            // queued spring frame. Paint its snapped rest pose once before going idle.
+            boolean repaint=isResonance()&&visibleNow()&&field.recovering();
+            stopIdle();if(repaint)invalidate();
+        }
     };
 
     ImmersionView(Context context){
@@ -58,16 +64,17 @@ final class ImmersionView extends View {
     boolean isResonance(){return style==ImmersionStyle.RESONANCE;}
     void setStyle(ImmersionStyle next){
         if(style==next)return;
-        cancelGesture();style=next;art.printed(next==ImmersionStyle.PRINT);
+        cancelGesture();field.resetPhysics();springClock.update(0,false,false,false,false);style=next;art.printed(next==ImmersionStyle.PRINT);
         setContentDescription(isResonance()?FIELD_DESCRIPTION:OLD_DESCRIPTION);reconcile(true);
     }
     void resonancePalette(int bg,int violet,int rose,int peach,int mid,int deep,int mauve){
         field.palette(bg,violet,rose,peach,mid,deep,mauve);if(isResonance())invalidate();
     }
     void resonanceInsets(int l,int t,int r,int b){field.insets(l,t,r,b);if(isResonance())invalidate();}
-    float[] resonanceAnchors(){return field.saveAnchors();}
-    void restoreResonanceAnchors(float[] values){field.restoreAnchors(values);if(isResonance())invalidate();}
-    void resetFigures(){cancelGesture();field.reset();if(isResonance())invalidate();}
+    void resetFigures(){
+        cancelGesture();field.reset();springClock.update(0,false,false,false,false);
+        if(isResonance())invalidate();
+    }
     void setNightMode(boolean enabled){field.night(enabled);reconcile(art.night(enabled));}
     void setActive(boolean enabled){if(active!=enabled){active=enabled;reconcile(true);}}
 
@@ -76,30 +83,39 @@ final class ImmersionView extends View {
     private boolean visibleNow(){
         return attached&&active&&!covered&&aggregateVisible&&hasWindowFocus()&&getWindowVisibility()==VISIBLE&&isShown();
     }
-    private boolean eligible(){return visibleNow()&&playing&&art.hasEnergy()&&source!=null&&ValueAnimator.areAnimatorsEnabled();}
+    private boolean canAnimate(){return visibleNow()&&ValueAnimator.areAnimatorsEnabled();}
+    private boolean eligible(){return canAnimate()&&playing&&art.hasEnergy()&&source!=null;}
+    private boolean springEligible(){return isResonance()&&canAnimate()&&field.recovering();}
     private static boolean audible(AudioVisualSignal.Frame f){
         return f!=null&&(f.rms>0||f.low>0||f.high>0||f.peak>0);
     }
-    private void freeze(){
-        motion.update(0,false,false,false,false);
+    private void stopQueue(){
         if(frameQueued){removeCallbacks(frame);frameQueued=false;}
         nextFrame=0;
-        // A visible, silent or reduced-motion field may be rearranged without running any animation.
-        if(!isResonance()||!visibleNow())cancelGesture();
+    }
+    private void stopIdle(){
+        motion.update(0,false,false,false,false);springClock.update(0,false,false,false,false);stopQueue();
+        if(!visibleNow()){cancelGesture();field.resetPhysics();}
+        else if(!isResonance())cancelGesture();
+        else if(!ValueAnimator.areAnimatorsEnabled())field.snapReleased();
     }
     private void reconcile(boolean pictureChanged){
         // Visibility can be dispatched from View construction before fields are initialized.
         if(motion==null)return;
-        if(!eligible())freeze();
-        else if(!motion.running()){
+        if(!eligible()){
+            motion.update(0,false,false,false,false);
+            if(!springEligible()){
+                pictureChanged|=isResonance()&&field.recovering();
+                stopIdle();
+            }
+        }else if(!motion.running()){
             // MainActivity's regular visible transport snapshot also wakes a quiet print.
-            // No per-frame polling, scheduling or invalidations during an actual silent passage.
             if(audible(source.get()))pictureChanged=true;
         }
         if(pictureChanged&&visibleNow()){prepareGradient();invalidate();}
     }
     private void cancelGesture(){
-        if(isResonance()){field.endDrag(false);grabbed=false;firstTap=-1;}
+        if(isResonance()){field.endDrag(false,SystemClock.uptimeMillis(),false);grabbed=false;firstTap=-1;}
         else if(pointer>=0&&dragged)art.aim(originX,originY);
         pointer=-1;dragged=false;
     }
@@ -140,7 +156,7 @@ final class ImmersionView extends View {
         if(action==MotionEvent.ACTION_DOWN){
             if(pointer>=0)cancelGesture();
             pointer=e.getPointerId(0);downX=e.getX(0);downY=e.getY(0);downAt=e.getEventTime();dragged=false;
-            grabbed=field.beginDrag(downX,downY);
+            grabbed=field.beginDrag(downX,downY,downAt);
             if(grabbed||downAt-firstTap>ViewConfiguration.getDoubleTapTimeout())firstTap=-1;
             return true;
         }
@@ -149,9 +165,10 @@ final class ImmersionView extends View {
         if(action!=MotionEvent.ACTION_MOVE&&action!=MotionEvent.ACTION_UP)return true;
         float x=e.getX(idx),y=e.getY(idx),dx=x-downX,dy=y-downY;
         dragged|=dx*dx+dy*dy>slop*slop;
-        if(dragged){firstTap=-1;if(grabbed){field.dragTo(x,y);invalidate();}}
+        if(dragged){firstTap=-1;if(grabbed){field.dragTo(x,y,e.getEventTime(),ValueAnimator.areAnimatorsEnabled());invalidate();}}
         if(action==MotionEvent.ACTION_UP){
-            field.endDrag(dragged);pointer=-1;
+            field.endDrag(dragged,e.getEventTime(),ValueAnimator.areAnimatorsEnabled());pointer=-1;
+            if(grabbed)invalidate();
             boolean tap=!grabbed&&!dragged&&field.hit(x,y)<0&&e.getEventTime()-downAt<ViewConfiguration.getLongPressTimeout();
             grabbed=dragged=false;
             if(tap){
@@ -188,7 +205,9 @@ final class ImmersionView extends View {
         if(ink!=null&&!isResonance()&&w>0&&h>0)ink.prepare(h/(Math.min(w,h)/360f),art.skyStop(0),art.skyStop(1),art.skyStop(2));
     }
     @Override protected void onSizeChanged(int x,int y,int oldX,int oldY){
-        super.onSizeChanged(x,y,oldX,oldY);if(field!=null)cancelGesture();prepareGradient();
+        super.onSizeChanged(x,y,oldX,oldY);
+        if(field!=null){cancelGesture();field.resetPhysics();springClock.update(0,false,false,false,false);}
+        prepareGradient();
     }
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();attached=true;
@@ -216,7 +235,17 @@ final class ImmersionView extends View {
             float dt=motion.step(now);
             if(isResonance())field.advance(dt,meter.rms,meter.low,meter.high,meter.peak);
             else art.advance(dt,meter.rms,meter.low,meter.high,meter.peak);
-        }else freeze();
+        }else{
+            motion.update(0,false,false,false,false);
+            if(!isResonance())cancelGesture();
+        }
+        if(springEligible()){
+            springClock.update(now,true,true,true,true);field.stepPhysics(springClock.step(now));
+        }else{springClock.update(0,false,false,false,false);}
+        if(!canAnimate()){
+            if(!visibleNow()){cancelGesture();field.resetPhysics();}
+            else if(isResonance())field.snapReleased();
+        }
         int px=getWidth(),py=getHeight();
         // Framework-requested repaints can still paint the frozen picture while inactive.
         if(px<=0||py<=0)return;
@@ -229,7 +258,9 @@ final class ImmersionView extends View {
         }finally{
             ink.canvas=null;canvas.restoreToCount(saved);
         }
-        if(motion.running()&&!frameQueued){
+        boolean animate=motion.running()||springEligible();
+        if(!animate){springClock.update(0,false,false,false,false);stopQueue();}
+        else if(!frameQueued){
             // Pace by deadlines, not by the sum of render time + delay + waiting for
             // vsync. After a stall, skip missed frames rather than posting a burst.
             long done=SystemClock.uptimeMillis();

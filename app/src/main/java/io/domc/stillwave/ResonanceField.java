@@ -3,7 +3,7 @@ package io.domc.stillwave;
 /** The owner's asymmetric reference in its original 540 x 960 drawing coordinates.
  * This module produces the actual painted contours. It has no Android or audio dependency. */
 final class ResonanceField {
-    private static final float REF_W=540,REF_H=960;
+    private static final float REF_W=540;
     private static final int COUNT=11,POINTS=100;
     // x, y, radius, profile, ink index
     private static final int[][] FORMS={
@@ -21,7 +21,7 @@ final class ResonanceField {
         }
     }
     private final float[][] px=new float[COUNT][POINTS],py=new float[COUNT][POINTS];
-    private final float[] ax=new float[COUNT],ay=new float[COUNT];
+
     private final int[] inks={0xffdabcf4,0xffeaacc7,0xfff4c5a5,0xffa78dbd,0xff77608a,0xff7f6380};
     private int paper=0xff19151e;
     private double angle;
@@ -62,67 +62,141 @@ final class ResonanceField {
     }
     private final float[] cx=new float[COUNT],cy=cx.clone(),ox=cx.clone(),oy=cx.clone();
     private final float[] left=cx.clone(),right=cx.clone(),top=cx.clone(),bottom=cx.clone();
+    private final float[] restX=cx.clone(),restY=cx.clone(),restPhi=cx.clone(),paintPhi=cx.clone();
+    private final Body[] bodies=new Body[COUNT];
     private float width,height,insetLeft,insetTop,insetRight,insetBottom;
     private int held=-1;
-    private float grabX,grabY,holdX,holdY,startX,startY;
-    ResonanceField(){reset();}
-    void reset(){
-        held=-1;waveAge=WAVE_END;for(int i=0;i<COUNT;i++){ax[i]=FORMS[i][0]/REF_W;ay[i]=FORMS[i][1]/REF_H;}
+    private float contactX,contactY,pointerX,pointerY,heldPhi,heldX,heldY;
+    private long lastMove;
+    /** Transient spring offsets from the immutable, gently moving rest pose. All geometry
+     * is in device pixels and this state is deliberately never serialized. */
+    private static final class Body {
+        float x,y,vx,vy,turn,angularVelocity,blend;
+        final float[] localX=new float[POINTS],localY=new float[POINTS];
+        void clear(){x=y=vx=vy=turn=angularVelocity=blend=0;}
+        boolean live(){return x!=0||y!=0||turn!=0||blend!=0||vx!=0||vy!=0||angularVelocity!=0;}
     }
+    ResonanceField(){for(int i=0;i<COUNT;i++)bodies[i]=new Body();reset();}
+    void reset(){resetPhysics();waveAge=WAVE_END;}
+    void resetPhysics(){held=-1;for(Body b:bodies)b.clear();}
+    void snapReleased(){for(int i=0;i<COUNT;i++)if(i!=held)bodies[i].clear();}
     void insets(float l,float t,float r,float b){
+        if(insetLeft==l&&insetTop==t&&insetRight==r&&insetBottom==b)return;
         insetLeft=l;insetTop=t;insetRight=r;insetBottom=b;
     }
-    /** Save only committed centers, not a half-finished gesture; no device preferences. */
-    float[] saveAnchors(){
-        float[] out=new float[2*COUNT];
-        for(int i=0;i<COUNT;i++){out[i*2]=held==i?startX:ax[i];out[i*2+1]=held==i?startY:ay[i];}
-        return out;
-    }
-    void restoreAnchors(float[] values){
-        if(values==null||values.length!=2*COUNT)return;
-        for(float f:values)if(!Float.isFinite(f)||f<0||f>1)return;
-        held=-1;for(int i=0;i<COUNT;i++){ax[i]=values[i*2];ay[i]=values[i*2+1];}
+    boolean recovering(){for(int i=0;i<COUNT;i++)if(i!=held&&bodies[i].live())return true;return false;}
+    /** A damped 2D and angular Hooke spring, substepped at <= 1/120 s. Starts with
+     * the bounded velocity of the release and settles exactly, never an idle loop. */
+    void stepPhysics(float seconds){
+        float dt=bound(seconds,0,.09f);if(dt<=0)return;
+        int n=(int)Math.ceil(dt*120);float h=dt/n,drag=night?15f:11.5f;
+        for(int i=0;i<COUNT;i++){
+            Body b=bodies[i];if(i==held||!b.live())continue;
+            for(int j=0;j<n;j++){
+                b.vx+=(-105*b.x-drag*b.vx)*h;b.vy+=(-105*b.y-drag*b.vy)*h;
+                b.angularVelocity+=(-100*b.turn-drag*b.angularVelocity)*h;
+                b.x+=b.vx*h;b.y+=b.vy*h;b.turn+=b.angularVelocity*h;
+            }
+            b.blend*=Math.exp(-dt*9.5f);
+            float eps=Math.max(.15f,.00055f*Math.min(width,height));
+            if(Math.abs(b.x)<eps&&Math.abs(b.y)<eps&&Math.abs(b.turn)<.003f&&
+                    Math.abs(b.vx)<eps*8&&Math.abs(b.vy)<eps*8&&Math.abs(b.angularVelocity)<.035f&&b.blend<.002f)b.clear();
+        }
     }
     /** Top-to-bottom in paint order. Crossing test uses the visible polygon, not an oversize circle. */
     int hit(float x,float y){
-        if(width<=0||height<=0)return -1;
+        if(width<=0||height<=0||width<=insetLeft+insetRight||height<=insetTop+insetBottom)return -1;
         for(int i=COUNT-1;i>=0;i--){
             float dx=x-cx[i],dy=y-cy[i];
-            if(dx<left[i]||dx>right[i]||dy<top[i]||dy>bottom[i])continue;
+            // Include the antialiased edge by at most one device pixel.
+            if(dx<left[i]-1||dx>right[i]+1||dy<top[i]-1||dy>bottom[i]+1)continue;
             boolean inside=false;
             for(int j=0,k=POINTS-1;j<POINTS;k=j++){
-                float a=py[i][j],b=py[i][k];
-                if((a>dy)!=(b>dy)&&dx<(px[i][k]-px[i][j])*(dy-a)/(b-a)+px[i][j])inside=!inside;
+                float a=py[i][j],b=py[i][k],ex=px[i][k]-px[i][j],ey=b-a;
+                float ux=dx-px[i][j],uy=dy-a,t=bound((ux*ex+uy*ey)/Math.max(.0001f,ex*ex+ey*ey),0,1);
+                float edgeX=ux-t*ex,edgeY=uy-t*ey;
+                if(edgeX*edgeX+edgeY*edgeY<=1)return i;
+                if((a>dy)!=(b>dy)&&ux<ex*(dy-a)/(b-a))inside=!inside;
             }
             if(inside)return i;
         }
         return -1;
     }
-    boolean beginDrag(float x,float y){
-        endDrag(false);held=hit(x,y);if(held<0)return false;
-        startX=ax[held];startY=ay[held];
-        holdX=cx[held];holdY=cy[held];grabX=holdX-x;grabY=holdY-y;return true;
-    }
-    void dragTo(float x,float y){
-        if(held<0)return;
-        holdX=x+grabX;holdY=y+grabY;pin(held);
-    }
-    void endDrag(boolean commit){
-        if(held>=0&&!commit){ax[held]=startX;ay[held]=startY;}
-        held=-1;
+    boolean beginDrag(float x,float y,long now){
+        endDrag(false,now,false);held=hit(x,y);if(held<0)return false;
+        int i=held;Body b=bodies[i];heldPhi=paintPhi[i];
+        double c=Math.cos(heldPhi),s=Math.sin(heldPhi);
+        // Capture the exact painted contour in its own local frame and the local contact.
+        // Freeze morphing of this one silhouette until release, so a petal cannot slide
+        // out from under a stationary finger while the underlying sonic pose evolves.
+        for(int j=0;j<POINTS;j++){
+            b.localX[j]=(float)(c*px[i][j]+s*py[i][j]);
+            b.localY[j]=(float)(-s*px[i][j]+c*py[i][j]);
+        }
+        float gx=x-cx[i],gy=y-cy[i];
+        contactX=(float)(c*gx+s*gy);contactY=(float)(-s*gx+c*gy);
+        pointerX=x;pointerY=y;heldX=cx[i];heldY=cy[i];lastMove=now;
+        b.vx=b.vy=b.angularVelocity=0;b.blend=1;
+        return true;
     }
     private static float bound(float v,float lo,float hi){return hi<lo?(hi+lo)/2:Math.max(lo,Math.min(hi,v));}
-    private void pin(int i){
-        float x=bound(holdX,insetLeft-left[i],width-insetRight-right[i])-ox[i];
-        float y=bound(holdY,insetTop-top[i],height-insetBottom-bottom[i])-oy[i];
-        if(width>height){ax[i]=bound(1-y/height,0,1);ay[i]=bound(x/width,0,1);}
-        else{ax[i]=bound(x/width,0,1);ay[i]=bound(y/height,0,1);}
+    private static float angleBetween(float a,float b){return (float)Math.atan2(Math.sin(a-b),Math.cos(a-b));}
+    void dragTo(float x,float y,long now,boolean animate){
+        if(held<0)return;
+        int i=held;Body b=bodies[i];float dx=x-pointerX,dy=y-pointerY;
+        if(dx==0&&dy==0)return;
+        float dt=bound((now-lastMove)*.001f,.008f,.12f),oldPhi=heldPhi;
+        float r=(float)Math.hypot(contactX,contactY);
+        float radius=0;
+        for(int j=0;j<POINTS;j++)radius=Math.max(radius,(float)Math.hypot(b.localX[j],b.localY[j]));
+        float lever=bound(r/Math.max(1,radius),0,1);
+        // A center grab translates. At the tip, tangential dragging redirects the lever
+        // about the finger, while a radial motion is a translation. The clamped angle
+        // increment prevents an implausible spin from a discontinuous input event.
+        if(animate&&lever>.12f){
+            double c=Math.cos(heldPhi),s=Math.sin(heldPhi);
+            float gx=(float)(c*contactX-s*contactY),gy=(float)(s*contactX+c*contactY);
+            float torque=angleBetween((float)Math.atan2(gy+dy,gx+dx),(float)Math.atan2(gy,gx));
+            float grip=bound((lever-.12f)/.62f,0,1);
+            // The elastic tether also tugs the center toward its moving rest, creating
+            // a small natural torque when the center trails an off-center contact.
+            float tether=cross(gx,gy,restX[i]-heldX,restY[i]-heldY)/Math.max(1,r*r);
+            heldPhi+=bound(grip*(torque*.96f-tether*dt*.36f),-.45f,.45f);
+            heldPhi=angleBetween(heldPhi,0);
+        }
+        pointerX=x;pointerY=y;
+        double c=Math.cos(heldPhi),s=Math.sin(heldPhi);
+        float wantedX=(float)(x-c*contactX+s*contactY),wantedY=(float)(y-s*contactX-c*contactY);
+        float l=0,rgt=0,t=0,bot=0;
+        for(int j=0;j<POINTS;j++){
+            float fx=(float)(b.localX[j]*c-b.localY[j]*s),fy=(float)(b.localX[j]*s+b.localY[j]*c);
+            l=Math.min(l,fx);rgt=Math.max(rgt,fx);t=Math.min(t,fy);bot=Math.max(bot,fy);
+        }
+        float nextX=bound(wantedX,insetLeft-l,width-insetRight-rgt),nextY=bound(wantedY,insetTop-t,height-insetBottom-bot);
+        float maxVelocity=Math.min(width,height)*2.8f;
+        b.vx=bound(.35f*b.vx+.65f*(nextX-heldX)/dt,-maxVelocity,maxVelocity);
+        b.vy=bound(.35f*b.vy+.65f*(nextY-heldY)/dt,-maxVelocity,maxVelocity);
+        b.angularVelocity=bound(.35f*b.angularVelocity+.65f*angleBetween(heldPhi,oldPhi)/dt,-5,5);
+        heldX=nextX;heldY=nextY;b.x=heldX-restX[i];b.y=heldY-restY[i];b.turn=angleBetween(heldPhi,restPhi[i]);lastMove=now;
+    }
+    private static float cross(float ax,float ay,float bx,float by){return ax*by-ay*bx;}
+    void endDrag(boolean release,long now,boolean animate){
+        if(held<0)return;
+        Body b=bodies[held];
+        if(!release||!animate){b.clear();}
+        else{
+            // Holding still before lifting must not preserve a stale throw velocity.
+            float f=(float)Math.exp(-Math.max(0,now-lastMove)*.018);
+            b.vx*=f;b.vy*=f;b.angularVelocity*=f;
+            b.turn=angleBetween(heldPhi,restPhi[held]);
+        }
+        held=-1;
     }
     void draw(ImmersionArt.Ink ink,float w,float h){
         if(w<=0||h<=0)return;
         int bg=tone(paper,.24f);ink.sky(w,h,bg,bg,bg);
         boolean wide=w>h;
-        if(width!=w||height!=h)endDrag(false);
+        if(width!=w||height!=h)resetPhysics();
         width=w;height=h;
         // Never clip a whole body in an unusually short split-screen or behind the controls.
         float unit=Math.min(Math.min(w,h)/REF_W, Math.max(0,Math.min(
@@ -133,13 +207,16 @@ final class ResonanceField {
         for(int i=0;i<COUNT;i++){
             int[] spec=FORMS[i];int r0=spec[2],kind=spec[3];
             double dx=spec[0]-fx,dy=spec[1]-fy,rho=Math.hypot(dx,dy);
+            // The approved asymmetric spacing now occupies the native artwork rather than
+            // retaining the video mockup's large empty footer.
+            float ax=spec[0]/REF_W,ay=.19f+.70f*(spec[1]-208)/457f;
             double phase=4*angle-rho*.026+i*.11,c=Math.cos(phase),s=Math.sin(phase),wave=(1+c)*.5;
             double drift=9+19*(1-Math.min(1,r0/70.0));
             float u=(float)((drift*Math.sin(2*angle+i*1.72)+11*s*dx/Math.max(1,rho))*unit);
             float v=(float)((drift*.7*Math.cos(2*angle-i*.89)+11*s*dy/Math.max(1,rho))*unit);
             ox[i]=(wide?v:u)*amp;oy[i]=(wide?-u:v)*amp;
             if(waveAge<WAVE_END&&unit>0){
-                double rx=(wide?ay[i]:ax[i])*w+ox[i]-waveX,ry=(wide?1-ax[i]:ay[i])*h+oy[i]-waveY;
+                double rx=(wide?ay:ax)*w+ox[i]-waveX,ry=(wide?1-ax:ay)*h+oy[i]-waveY;
                 double dist=Math.hypot(rx,ry),q=(dist/unit-275*waveAge)/54;
                 double push=amp*unit*21*Math.exp(-q*q)*(1-waveAge/WAVE_END)/Math.max(1,dist);
                 ox[i]+=rx*push;oy[i]+=ry*push;
@@ -148,8 +225,14 @@ final class ResonanceField {
             double pulse=(r0>=40?.115*bass+.09*attacks.beat():.085*treble+.12*attacks.note());
             double r=r0*unit*(.96+amp*(-.11+.22*wave+pulse))*(1+amp*.04*Math.sin(angle+i));
             double phi=amp*(.55*s+.27*treble*Math.sin(i+.4))+i*.53-(wide?Math.PI/2:0);
-            double cs=Math.cos(phi),sn=Math.sin(phi),stretch=1+amp*(.12*c+.052*accent);
+            restPhi[i]=(float)phi;
+            Body b=bodies[i];
+            double baseC=Math.cos(phi),baseS=Math.sin(phi),stretch=1+amp*(.12*c+.052*accent);
+            double visualPhi=held==i?heldPhi:phi+b.turn;
+            paintPhi[i]=(float)visualPhi;
+            double cs=Math.cos(visualPhi),sn=Math.sin(visualPhi);
             wave=.5+amp*(wave-.5);
+            float restL=0,restR=0,restT=0,restB=0;
             left[i]=right[i]=top[i]=bottom[i]=0;
             for(int j=0;j<POINTS;j++){
                 double rad;
@@ -160,15 +243,24 @@ final class ResonanceField {
                     case 3:double n=2.6+3*wave;rad=Math.pow(Math.pow(Math.abs(COS[j]),n)+Math.pow(Math.abs(SIN[j]),n),-1/n);break;
                     default:rad=1+.04*wave*PETALS[6][j];
                 }
-                double a=r*rad*COS[j]*stretch,b=r*rad*SIN[j]/stretch;
-                float dxp=(float)(a*cs-b*sn),dyp=(float)(a*sn+b*cs);
+                double a=r*rad*COS[j]*stretch,baseY=r*rad*SIN[j]/stretch;
+                float rx=(float)(a*baseC-baseY*baseS),ry=(float)(a*baseS+baseY*baseC);
+                restL=Math.min(restL,rx);restR=Math.max(restR,rx);restT=Math.min(restT,ry);restB=Math.max(restB,ry);
+                float blend=held==i?1:b.blend;
+                a+=(b.localX[j]-a)*blend;
+                double yy=baseY;
+                yy+=(b.localY[j]-yy)*blend;
+                float dxp=(float)(a*cs-yy*sn),dyp=(float)(a*sn+yy*cs);
                 px[i][j]=dxp;py[i][j]=dyp;
                 left[i]=Math.min(left[i],dxp);right[i]=Math.max(right[i],dxp);
                 top[i]=Math.min(top[i],dyp);bottom[i]=Math.max(bottom[i],dyp);
             }
-            if(held==i)pin(i);
-            float x=cx[i]=bound((wide?ay[i]:ax[i])*w+ox[i],insetLeft-left[i],w-insetRight-right[i]);
-            float y=cy[i]=bound((wide?1-ax[i]:ay[i])*h+oy[i],insetTop-top[i],h-insetBottom-bottom[i]);
+            restX[i]=bound((wide?ay:ax)*w+ox[i],insetLeft-restL,w-insetRight-restR);
+            restY[i]=bound((wide?1-ax:ay)*h+oy[i],insetTop-restT,h-insetBottom-restB);
+            float x=cx[i]=bound(held==i?heldX:restX[i]+b.x,insetLeft-left[i],w-insetRight-right[i]);
+            float y=cy[i]=bound(held==i?heldY:restY[i]+b.y,insetTop-top[i],h-insetBottom-bottom[i]);
+            if(held==i){heldX=x;heldY=y;b.x=x-restX[i];b.y=y-restY[i];}
+
             ink.begin(x+px[i][0],y+py[i][0]);
             for(int j=1;j<POINTS;j++)ink.line(x+px[i][j],y+py[i][j]);
             ink.fill(tone(inks[spec[4]],.26f));
