@@ -1,0 +1,84 @@
+package io.domc.stillwave;
+
+import android.app.*;
+import android.content.*;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import java.time.ZoneId;
+import java.util.UUID;
+
+/** Explicit one-shot user alarm; no boot receiver, recurring alarm or fallback autoplay. */
+public final class AlarmScheduler {
+    static final String FIRE = "io.domc.stillwave.WAKE_ALARM";
+    private static final String STORE = "wake_alarm_v1", TOKEN = "token", AT = "at", BOOT = "boot";
+    private static final int FLAGS = PendingIntent.FLAG_IMMUTABLE;
+    private AlarmScheduler() {}
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences(STORE, Context.MODE_PRIVATE); }
+    private static AlarmManager manager(Context c) { return (AlarmManager)c.getSystemService(Context.ALARM_SERVICE); }
+    private static int boot(Context c) { return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT,-1); }
+    public static boolean canSchedule(Context c) {
+        AlarmManager a = manager(c);
+        return a != null && (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms());
+    }
+    public static void requestPermission(Activity a) {
+        if (Build.VERSION.SDK_INT < 31 || canSchedule(a)) return;
+        try { a.startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:" + a.getPackageName()))); }
+        catch (ActivityNotFoundException | SecurityException ignored) { /* UI checks again on resume. */ }
+    }
+    private static PendingIntent operation(Context c, String token, int flags) {
+        Intent i = new Intent(c, WakeAlarmReceiver.class).setAction(FIRE)
+                .setData(new Uri.Builder().scheme("stillwave").authority("wake").appendPath(token).build());
+        return PendingIntent.getBroadcast(c, 1, i, FLAGS | flags);
+    }
+    private static void drop(Context c,String token) {
+        if (token == null) return;
+        PendingIntent p = operation(c,token,PendingIntent.FLAG_NO_CREATE);
+        if (p != null) { manager(c).cancel(p); p.cancel(); }
+    }
+    public static synchronized long nextAt(Context c) {
+        SharedPreferences p = prefs(c); String token = p.getString(TOKEN,null);
+        if (token == null) return 0;
+        long at=p.getLong(AT,0), now=System.currentTimeMillis();
+        if (!canSchedule(c) || p.getInt(BOOT,-1)!=boot(c) || at<=0 || now-at>5*60_000L
+                || operation(c,token,PendingIntent.FLAG_NO_CREATE)==null) {
+            cancel(c); return 0;
+        }
+        return at;
+    }
+    public static boolean schedule(Context c,int hour,int minute) { return schedule(c,hour,minute,"nature",.55f); }
+    public static synchronized boolean schedule(Context c,int hour,int minute,String scene,float gain) {
+        if (!("focus".equals(scene)||"relax".equals(scene)||"sleep".equals(scene)||"nature".equals(scene)) || !(gain>0f && gain<=1f)) return false;
+        if (hour<0 || hour>23 || minute<0 || minute>59 || !canSchedule(c)) return false;
+        SharedPreferences p=prefs(c); String prior=p.getString(TOKEN,null), token=UUID.randomUUID().toString();
+        long at=AlarmTime.next(System.currentTimeMillis(),ZoneId.systemDefault(),hour,minute);
+        Intent show=new Intent(c,MainActivity.class).setAction(Intent.ACTION_MAIN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent ui=PendingIntent.getActivity(c,2,show,FLAGS|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent fire=operation(c,token,PendingIntent.FLAG_UPDATE_CURRENT);
+        try {
+            manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at,ui),fire);
+            if (!p.edit().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot(c)).putString("scene",scene).putFloat("gain",gain).commit()) {
+                drop(c,token); cancel(c); drop(c,prior); return false;
+            }
+            drop(c,prior); return true;
+        } catch (SecurityException e) { fire.cancel(); if (!canSchedule(c)) cancel(c); return false; }
+    }
+    public static synchronized void cancel(Context c) {
+        SharedPreferences p=prefs(c); String old=p.getString(TOKEN,null);
+        p.edit().clear().commit(); drop(c,old);
+    }
+    static synchronized Intent consume(Context c,Intent intent) {
+        if (intent==null || !FIRE.equals(intent.getAction())) return null;
+        Uri u=intent.getData(); if (u==null || !"stillwave".equals(u.getScheme()) || !"wake".equals(u.getAuthority())) return null;
+        SharedPreferences p=prefs(c); String saved=p.getString(TOKEN,null), incoming=u.getLastPathSegment();
+        boolean valid=canSchedule(c) && p.getInt(BOOT,-1)==boot(c)
+                && AlarmTime.eligible(saved,incoming,p.getLong(AT,0),System.currentTimeMillis());
+        if (saved==null || !saved.equals(incoming)) return null; // replaced/cancelled deliveries cannot disturb the new alarm
+        String scene = p.getString("scene", "nature"); float gain = p.getFloat("gain", .55f);
+        boolean erased=p.edit().clear().commit(); drop(c,saved); // consume before playback, also on stale delivery
+        return valid && erased ? new Intent(c,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE)
+                .putExtra(PlaybackService.EXTRA_WAKE_SCENE,scene).putExtra(PlaybackService.EXTRA_WAKE_GAIN,gain) : null;
+    }
+}
