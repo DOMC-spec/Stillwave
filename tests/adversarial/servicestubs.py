@@ -31,3 +31,10 @@ stub('android.R','public static class drawable{public static final int ic_media_
 stub('io.domc.stillwave.MixerEngine','''interface Failure{void failed(String s);}static final android.media.AudioAttributes ATTRIBUTES=new android.media.AudioAttributes();static MixerEngine instance;boolean open=false;Runnable ready;float master=Float.NaN;long renders;MixerEngine(android.content.Context c,Failure f,Runnable changed){instance=this;}void open(float[] targets,Runnable r)throws java.io.IOException{open=true;ready=r;}void prepare(){if(ready!=null){Runnable r=ready;ready=null;r.run();}}void deepSleep(boolean enabled){}void scene(String s){}void mix(float[] v,long n,long d){}void layer(int i,float v,long n,long d){}boolean moving(long t){return false;}void render(long n,float m){renders++;master=m;}void pause(){}void release(){open=false;ready=null;}boolean hasAssets(){return true;}boolean audible(float[] v){for(float f:v)if(f>0)return true;return false;}''')
 stub('io.domc.stillwave.MainActivity','')
 stub('io.domc.stillwave.WakeStartLease','static final String EXTRA="lease";static void release(String s){}')
+
+# Only the service-with-fake-engine host needs the optional visual boundary on the fake engine.
+# Real-engine integration and standalone View hosts import this module rather than executing it.
+if __name__=='__main__':
+    mixer=src/'io/domc/stillwave/MixerEngine.java'
+    mixer.write_text(mixer.read_text().replace('void scene(String s){}',
+        'String scene;float rhythm,bpm;boolean lofi; void scene(String s){scene=s;}void activity(float r,boolean l,float b){rhythm=r;lofi=l;bpm=b;}AudioVisualSignal.Frame visualSignal(long n){return new AudioVisualSignal.Frame(.3f,.2f,.1f,.4f);}'))
