@@ -1,0 +1,226 @@
+package io.domc.stillwave;
+
+import android.app.*;
+import android.content.*;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.media.AudioManager;
+import android.os.*;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+public final class MainActivity extends Activity {
+    private static final int BG=0xff161519, PANEL=0xff242227, LIFT=0xff302d35, TEXT=0xfff5eff2, MUTED=0xffc7bfc9, SOFT=0xffa99fb0, PEACH=0xffffbaa7, LILAC=0xffcfbdf1, INK=0xff342127;
+    private static final int WR=-2, FULL=-1;
+    private static final String[] IDS={"focus","relax","sleep","nature"}, NAMES={"Фокус","Отдых","Сон","Природа"};
+    private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Прогулка, не выходя из дома."};
+    private static final String[] LAYERS={"Дождь","Океан","Лес","Ветер","Белый шум","Коричневый шум"};
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private PlaybackService service; private boolean bound,visible;
+    private LinearLayout root,body,nav; private ScrollView scroll;
+    private TextView sceneName,sceneSub,sceneNo,badge,sessionStatus,adaptCaption,timerLabel,alarmLabel,playText,errorText;
+    private Glyph playIcon; private Part playPart,stopPart;private WaveArt art; private Switch adapt;
+    private boolean syncing,sceneMixerExpanded;
+    private long checkedAlarmAt=-10_000L,cachedAlarmAt;
+    private final Part[] modeParts=new Part[4];private final TextView[] modeLabels=new TextView[4];private final Glyph[] modeIcons=new Glyph[4];
+    private final SeekBar[] sliders=new SeekBar[6];private final TextView[] percents=new TextView[6];
+    private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
+    private SharedPreferences mixes,ui;
+    private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
+    private final ServiceConnection connection=new ServiceConnection(){
+        @Override public void onServiceConnected(ComponentName n,IBinder b){service=((PlaybackService.LocalBinder)b).getService();refresh();}
+        @Override public void onServiceDisconnected(ComponentName n){service=null;refresh();}
+    };
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
+        if(state!=null){sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        getWindow().setStatusBarColor(0x00000000);getWindow().setNavigationBarColor(0x00000000);
+        if(Build.VERSION.SDK_INT>=29){getWindow().setNavigationBarContrastEnforced(false);getWindow().setStatusBarContrastEnforced(false);}
+        root=col();root.setBackgroundColor(BG);
+        root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
+            else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
+        setContentView(root);root.requestApplyInsets();build();
+        bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);
+    }
+    @Override protected void onStart(){super.onStart();visible=true;checkedAlarmAt=-10_000L;handler.post(tick);}
+    @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(bound)unbindService(connection);bound=false;service=null;super.onDestroy();}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putInt("tab",tab);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
+    @Override public void onBackPressed(){if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
+    private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private int d(float n){return Math.round(getResources().getDisplayMetrics().density*n);}
+    private LinearLayout.LayoutParams lp(int w,int h){return new LinearLayout.LayoutParams(w<0?w:d(w),h<0?h:d(h));}
+    private void weight(LinearLayout row,View v,int h){row.addView(v,new LinearLayout.LayoutParams(0,h<0?h:d(h),1f));}
+    private void add(LinearLayout parent,View child){parent.addView(child,lp(FULL,WR));}
+    private void pad(View v,int x,int y){v.setPadding(d(x),d(y),d(x),d(y));}
+    private void gap(LinearLayout l,int n){View v=new View(this);v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);l.addView(v,lp(l.getOrientation()==LinearLayout.HORIZONTAL?n:1,l.getOrientation()==LinearLayout.VERTICAL?n:1));}
+    private GradientDrawable shape(int color,int r){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(d(r));return g;}
+    private RippleDrawable surface(int color,int r){return new RippleDrawable(ColorStateList.valueOf(0x35ffffff),shape(color,r),shape(-1,r));}
+    private TextView tx(String s,float size,int color,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextColor(color);v.setTextSize(TypedValue.COMPLEX_UNIT_SP,size);v.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));v.setIncludeFontPadding(false);return v;}
+    private TextView eyebrow(String s){TextView t=tx(s,11,LILAC,true);t.setLetterSpacing(.10f);return t;}
+    private void text(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);}
+    private class Part extends LinearLayout{
+        Part(int color,int radius,Runnable run){super(MainActivity.this);setGravity(Gravity.CENTER);setMinimumHeight(d(48));setBackground(surface(color,radius));setClickable(true);setFocusable(true);setOnClickListener(v->run.run());setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);}
+        @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
+    }
+    private void asButton(Part p,String name){p.setContentDescription(name);for(int i=0;i<p.getChildCount();i++)p.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+    private Part iconButton(String key,String label,int color,int tint,Runnable action){Part b=new Part(color,16,action);b.addView(new Glyph(this,key,tint),lp(23,23));asButton(b,label);return b;}
+    private Part wordButton(String label,int color,int tint,Runnable action){Part b=new Part(color,16,action);pad(b,12,10);TextView t=tx(label,15,tint,true);t.setGravity(Gravity.CENTER);b.addView(t);asButton(b,label);return b;}
+    private LinearLayout box(int color,int radius){LinearLayout l=col();l.setBackground(shape(color,radius));pad(l,16,15);return l;}
+    private void go(int next){if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
+    private void build(){
+        root.removeAllViews();sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
+        selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
+        scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll,new LinearLayout.LayoutParams(FULL,0,1f));
+        LinearLayout wrap=col();wrap.setGravity(Gravity.CENTER_HORIZONTAL);scroll.addView(wrap);
+        body=col();int sw=getResources().getConfiguration().screenWidthDp;int margin=sw<365?16:21;
+        pad(body,margin,0);wrap.addView(body,lp(sw>600?600:FULL,WR));gap(body,6);
+        LinearLayout head=row();head.setMinimumHeight(d(55));Glyph mark=new Glyph(this,"brand",PEACH);head.addView(mark,lp(29,29));gap(head,8);
+        TextView app=tx("Stillwave",24,TEXT,true);app.setLetterSpacing(-.04f);weight(head,app,WR);head.addView(iconButton("info","О приложении и источниках звуков",PANEL,MUTED,this::showAbout),lp(48,48));add(body,head);gap(body,12);
+        if(tab==0)scenePage();if(tab==1)mixerPage();if(tab==2)timersPage();
+        errorText=tx("",14,PEACH,false);errorText.setVisibility(View.GONE);add(body,errorText);gap(body,20);
+        nav=row();nav.setBackgroundColor(0xff211f24);pad(nav,10,5);String[] ns={"Сцена","Микшер","Таймеры"},icons={"scene","mix","timer"};
+        for(int i=0;i<3;i++){final int id=i;Part p=new Part(tab==i?0xff39313e:0x00000000,18,()->go(id));p.setOrientation(LinearLayout.VERTICAL);pad(p,2,4);int co=tab==i?LILAC:MUTED;p.addView(new Glyph(this,icons[i],co),lp(23,23));gap(p,1);p.addView(tx(ns[i],12,co,tab==i));p.setSelected(i==tab);asButton(p,ns[i]);weight(nav,p,WR);if(i<2)gap(nav,5);}
+        add(root,nav);refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
+    }
+    private void scenePage(){
+        LinearLayout hero=col();hero.setBackground(shape(PANEL,26));hero.setClipToOutline(true);
+        FrameLayout top=new FrameLayout(this);art=new WaveArt(this);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
+        sceneNo=tx("01  /  04",11,TEXT,true);sceneNo.setLetterSpacing(.1f);sceneNo.setBackground(shape(0xd02c2730,12));pad(sceneNo,10,5);FrameLayout.LayoutParams no=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);no.setMargins(d(14),d(13),0,0);top.addView(sceneNo,no);
+        hero.addView(top,lp(FULL,getResources().getConfiguration().screenHeightDp<540?100:139));
+        LinearLayout feet=col();pad(feet,17,13);LinearLayout h=row();sceneName=tx("Фокус",34,TEXT,true);sceneName.setLetterSpacing(-.045f);weight(h,sceneName,WR);
+        badge=tx("Пауза",12,LILAC,true);badge.setBackground(shape(0xff39323e,12));pad(badge,10,5);h.addView(badge);add(feet,h);gap(feet,4);
+        sceneSub=tx(LINES[0],14,MUTED,false);add(feet,sceneSub);add(hero,feet);add(body,hero);gap(body,13);
+        transport(body);gap(body,19);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
+        LinearLayout choices=row();choices.setGravity(Gravity.TOP);for(int i=0;i<4;i++){final int n=i;Part p=new Part(PANEL,17,()->withService(()->service.selectScene(IDS[n])));modeParts[i]=p;p.setOrientation(LinearLayout.VERTICAL);pad(p,1,7);modeIcons[i]=new Glyph(this,IDS[i],MUTED);p.addView(modeIcons[i],lp(21,21));gap(p,5);modeLabels[i]=tx(NAMES[i],12,MUTED,true);p.addView(modeLabels[i]);asButton(p,"Сцена: "+NAMES[i]);weight(choices,p,WR);if(i<3)gap(choices,5);}add(body,choices);gap(body,14);
+        LinearLayout adaptive=row();adaptive.setBackground(shape(PANEL,17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,TEXT,true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,MUTED,false);add(words,adaptCaption);weight(adaptive,words,WR);
+        adapt=new Switch(this);adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
+        Part mixer=new Part(PANEL,17,()->{scrollPositions[0]=scroll.getScrollY();sceneMixerExpanded=!sceneMixerExpanded;build();});pad(mixer,13,9);mixer.addView(new Glyph(this,"mix",LILAC),lp(23,23));gap(mixer,10);weight(mixer,tx(sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер",15,TEXT,true),WR);mixer.addView(new Glyph(this,"arrow",MUTED),lp(18,18));asButton(mixer,sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер и настроить уровни");add(body,mixer);
+        if(sceneMixerExpanded){gap(body,6);addMixerSliders();gap(body,6);add(body,wordButton("Мои сохранённые миксы",PANEL,LILAC,this::collectionDialog));}
+        gap(body,10);sessionStatus=tx("",13,MUTED,false);add(body,sessionStatus);
+    }
+    private void transport(LinearLayout into){
+        LinearLayout controls=row();playPart=new Part(PEACH,19,()->withService(()->{if(service.snapshot().playing)service.pause();else service.play();}));
+        pad(playPart,10,10);playIcon=new Glyph(this,"play",INK);playPart.addView(playIcon,lp(22,22));gap(playPart,7);playText=tx("Слушать",17,INK,true);playPart.addView(playText);asButton(playPart,"Слушать");weight(controls,playPart,WR);gap(controls,8);
+        stopPart=iconButton("stop","Остановить звук и сбросить таймер",LIFT,TEXT,()->withService(()->service.stopPlayback()));controls.addView(stopPart,lp(53,50));add(into,controls);
+    }
+    private void heading(String label,String title,String desc){add(body,eyebrow(label));gap(body,4);TextView h=tx(title,33,TEXT,true);h.setLetterSpacing(-.045f);add(body,h);gap(body,5);add(body,tx(desc,14,MUTED,false));gap(body,15);}
+    private void mixerPage(){
+        heading("СТУДИЯ  /  02","Микшер","Настрой каждый слой. Ноль полностью выключает звук.");
+        addMixerSliders();gap(body,12);transport(body);gap(body,18);
+        add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",LIFT,TEXT,this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",PANEL,LILAC,this::collectionDialog));
+        gap(body,8);sessionStatus=tx("",13,MUTED,false);add(body,sessionStatus);
+    }
+    private void addMixerSliders(){
+        LinearLayout sheet=box(PANEL,23);int count=0;for(int i=0;i<6;i++){
+            int resource=getResources().getIdentifier(PlaybackService.KEYS[i],"raw",getPackageName());if(resource==0)continue;count++;
+            LinearLayout label=row();TextView name=tx(LAYERS[i],16,TEXT,true);weight(label,name,WR);percents[i]=tx("0%",14,LILAC,true);label.addView(percents[i]);add(sheet,label);
+            SeekBar s=new SeekBar(this);s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);s.setMinimumHeight(d(48));s.setProgressTintList(ColorStateList.valueOf(i%2==0?PEACH:LILAC));s.setThumbTintList(ColorStateList.valueOf(i%2==0?PEACH:LILAC));s.setProgressBackgroundTintList(ColorStateList.valueOf(0xff514955));sliders[i]=s;
+            final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&service!=null){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
+                public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){refresh();}});
+            add(sheet,s);if(i<5)gap(sheet,2);
+        }if(count==0)add(sheet,tx("В этой сборке нет звуковых записей.",14,PEACH,false));add(body,sheet);
+    }
+    private void timersPage(){
+        heading("СТУДИЯ  /  03","Таймеры","На паузе отсчёт замрёт. Таймер сна и Pomodoro заменяют друг друга.");
+        LinearLayout info=box(0xff352e3c,20);add(info,eyebrow("ТЕКУЩАЯ СЕССИЯ"));gap(info,7);timerLabel=tx("Без таймера",21,TEXT,true);add(info,timerLabel);gap(info,11);transport(info);add(body,info);gap(body,11);
+        toolCard("Таймер сна","От 5 минут до 2 часов. В конце звук плавно стихнет.","Задать длительность",this::sleepDialog);
+        toolCard("Pomodoro","Чередует сцены «Фокус» и «Отдых». По умолчанию 25 и 5 минут.","Настроить цикл",this::pomoDialog);
+        add(body,wordButton("Снять таймер сессии",LIFT,TEXT,()->withService(()->service.clearTimers())));gap(body,17);
+        LinearLayout wake=box(PANEL,20);add(wake,eyebrow("ПРОБУЖДЕНИЕ"));gap(wake,5);add(wake,tx("Мягкий будильник",21,TEXT,true));gap(wake,4);
+        add(wake,tx("Один раз включит выбранную сцену с плавным нарастанием. Используется громкость медиа. Для важного подъёма поставь и системный будильник.",14,MUTED,false));gap(wake,8);
+        alarmLabel=tx("",14,LILAC,true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",LIFT,TEXT,this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",PANEL,MUTED,()->{if(AlarmScheduler.nextAt(this)>0){AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}else toast("Будильник не установлен");refresh();}));add(body,wake);
+    }
+    private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(PANEL,20);add(item,tx(title,20,TEXT,true));gap(item,4);add(item,tx(desc,14,MUTED,false));gap(item,10);add(item,wordButton(action,LIFT,TEXT,r));add(body,item);gap(body,9);}
+    private void withService(Runnable act){if(service==null){toast("Проигрыватель ещё подключается");return;}act.run();refresh();}
+    private int index(){return sceneIndex(service==null?null:service.snapshot().scene);}
+    private int sceneIndex(String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return i;return 0;}
+    private String dayPart(){int h=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);return h<6||h>=22?"ночной":h<11?"утренний":h<17?"дневной":"вечерний";}
+    private long nextAlarm(){long now=SystemClock.elapsedRealtime();if(now-checkedAlarmAt>=10_000L||(cachedAlarmAt>0&&cachedAlarmAt<=System.currentTimeMillis())){cachedAlarmAt=AlarmScheduler.nextAt(this);checkedAlarmAt=now;}return cachedAlarmAt;}
+    private void alarmChanged(){checkedAlarmAt=-10_000L;refresh();}
+    private String alarmClock(long t){return new SimpleDateFormat("d MMM, HH:mm",new Locale("ru","RU")).format(new Date(t));}
+    private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
+    private void refresh(){
+        PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing;
+        int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
+        if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
+        if(art!=null){art.update(n,playing&&visible);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  04",n+1));text(badge,s==null?"Загрузка":playing?"Играет":"Тихо");}
+        if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<4;i++){boolean on=i==n;int co=on?INK:MUTED;modeParts[i].setBackground(surface(on?LILAC:PANEL,17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
+        if(playPart!=null){String title=playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing?"pause":"play",INK);playPart.setContentDescription(playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);}
+        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Ручные уровни важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
+        if(s!=null)for(int i=0;i<6;i++)if(sliders[i]!=null&&!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
+        long alarm=nextAlarm();text(alarmLabel,alarm>0?"Следующий сигнал: "+alarmClock(alarm):"Будильник не установлен");
+        if(timerLabel!=null)text(timerLabel,timer);
+        if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"Будильник "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
+        if(errorText!=null){String error=s==null?"":s.error;errorText.setVisibility(error==null||error.isEmpty()?View.GONE:View.VISIBLE);if(error!=null&&!error.isEmpty())text(errorText,error);}
+    }
+    private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
+    private AlertDialog.Builder dialog(String title){return new AlertDialog.Builder(this).setTitle(title);}
+    private LinearLayout fields(){LinearLayout f=col();pad(f,23,12);return f;}
+    private ScrollView scrollForm(View form){ScrollView sc=new ScrollView(this);sc.addView(form);return sc;}
+    private NumberPicker picker(int min,int max,int value){NumberPicker p=new NumberPicker(this);p.setMinValue(min);p.setMaxValue(max);p.setValue(Math.max(min,Math.min(max,value)));p.setWrapSelectorWheel(false);return p;}
+    private void sleepDialog(){
+        LinearLayout f=fields();add(f,tx("Минуты до остановки",15,MUTED,false));NumberPicker p=picker(5,120,ui.getInt("sleepMinutes",30));p.setContentDescription("Длительность таймера сна в минутах");f.addView(p,lp(FULL,130));
+        add(f,tx("Отсчёт идёт, пока играет звук.",13,MUTED,false));
+        dialog("Таймер сна").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,b)->withService(()->{p.clearFocus();int m=p.getValue();service.setSleepTimer(m);ui.edit().putInt("sleepMinutes",m).apply();toast("Сон через "+m+" мин воспроизведения");})).show();
+    }
+    private void pomoDialog(){
+        LinearLayout f=fields(),r=row(),w=col(),b=col();add(w,tx("Работа, мин",15,TEXT,true));add(b,tx("Отдых, мин",15,TEXT,true));
+        NumberPicker wp=picker(1,120,ui.getInt("work",25)),bp=picker(1,60,ui.getInt("break",5));wp.setContentDescription("Минуты работы");bp.setContentDescription("Минуты отдыха");w.addView(wp,lp(FULL,128));b.addView(bp,lp(FULL,128));weight(r,w,WR);gap(r,12);weight(r,b,WR);add(f,r);
+        add(f,tx("Цикл повторяется до остановки. Если звук на паузе, нажми «Слушать».",13,MUTED,false));
+        dialog("Цикл Pomodoro").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,z)->withService(()->{wp.clearFocus();bp.clearFocus();int wm=wp.getValue(),bm=bp.getValue();service.setPomodoro(wm,bm);ui.edit().putInt("work",wm).putInt("break",bm).apply();toast("Pomodoro: "+wm+" / "+bm+" мин");})).show();
+    }
+    private void alarmDialog(){
+        if(!AlarmScheduler.canSchedule(this)){
+            dialog("Разрешить точный будильник?").setMessage("Для пробуждения в выбранное время Android требует разрешить точные будильники. После выдачи вернись сюда и выбери время. Микшер и таймеры работают и без разрешения.").setNegativeButton("Не сейчас",null).setPositiveButton("В настройки",(a,b)->{try{AlarmScheduler.requestPermission(this);}catch(RuntimeException e){toast("Открой системные настройки точных будильников");}}).show();return;
+        }
+        Calendar c=Calendar.getInstance();long now=nextAlarm();if(now>0)c.setTimeInMillis(now);
+        int h=now>0?c.get(Calendar.HOUR_OF_DAY):ui.getInt("alarmH",7),m=now>0?c.get(Calendar.MINUTE):ui.getInt("alarmM",0);
+        new TimePickerDialog(this,(v,hour,minute)->chooseAlarmScene(hour,minute),h,m,true).show();
+    }
+    private void chooseAlarmScene(int h,int m){
+        LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,TEXT,true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
+        gap(f,8);TextView target=tx("",15,TEXT,true);add(f,target);SeekBar gain=new SeekBar(this);gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));gain.setMinimumHeight(d(48));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
+        long planned=AlarmTime.next(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
+        add(f,tx("План: "+alarmClock(planned)+", один раз. После перезагрузки установи его заново. Системная громкость не меняется.",14,MUTED,false));
+        dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,b)->{int id=scenes.getSelectedItemPosition(),v=gain.getProgress();if(AlarmScheduler.schedule(this,h,m,IDS[id],v/100f)){ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",v).apply();alarmChanged();toast("Будильник установлен: "+alarmClock(nextAlarm()));}else toast("Не удалось поставить будильник. Проверь разрешение.");refresh();}).show();
+    }
+    private void saveDialog(){
+        if(service==null){toast("Дождись подключения проигрывателя");return;}PlaybackService.State s=service.snapshot();String value=MixPreset.encode(s.scene,s.levels);
+        LinearLayout f=fields();EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});input.setHint("Например, «Дождь у окна»");input.setContentDescription("Название микса");add(f,input);
+        AlertDialog dlg=dialog("Название микса").setView(f).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dlg.setOnShowListener(x->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String name=input.getText().toString().trim();if(name.isEmpty()){input.setError("Введи название");return;}dlg.dismiss();
+            if(mixes.contains(name)){dialog("Заменить микс?").setMessage("Новые уровни заменят сохранённые в «"+name+"».").setNegativeButton("Отмена",null).setPositiveButton("Заменить",(a,b)->saveMix(name,value)).show();}else saveMix(name,value);}));
+        dlg.show();
+    }
+    private void saveMix(String name,String val){mixes.edit().putString(name,val).apply();toast("Сохранено: "+name);}
+    private void collectionDialog(){
+        ArrayList<String> names=new ArrayList<>(mixes.getAll().keySet());Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
+        if(names.isEmpty()){dialog("Мои миксы").setMessage("Здесь будут твои настройки. Выставь уровни в микшере и нажми «Сохранить текущий микс».").setPositiveButton("Понятно",null).show();return;}
+        dialog("Мои миксы").setItems(names.toArray(new String[0]),(a,i)->{
+            String name=names.get(i);MixPreset m=MixPreset.parse(mixes.getString(name,null));AlertDialog.Builder d=dialog(name).setMessage(m==null?"Запись повреждена. Её можно удалить.":"Сцена «"+NAMES[sceneIndex(m.scene)]+"». Загрузка вернёт сохранённые уровни.")
+                .setNegativeButton("Отмена",null).setNeutralButton("Удалить",(x,z)->dialog("Удалить микс?").setMessage("Микс «"+name+"» исчезнет с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(y,k)->{mixes.edit().remove(name).apply();toast("Микс удалён");}).show());
+            if(m!=null)d.setPositiveButton("Загрузить",(x,z)->withService(()->{service.applyMix(m.scene,m.levels);toast("Загружено: "+name);}));d.show();
+        }).setNegativeButton("Закрыть",null).show();
+    }
+    private void showAbout(){
+        dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация учитывает только местное время. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();
+    }
+    private void credits(){
+        String s="Информация о происхождении записей не найдена.";int id=getResources().getIdentifier("sound_credits","raw",getPackageName());
+        if(id!=0)try(BufferedReader br=new BufferedReader(new InputStreamReader(getResources().openRawResource(id),"UTF-8"))){StringBuilder b=new StringBuilder();String line;while((line=br.readLine())!=null)b.append(line).append('\n');s=b.toString().trim();}catch(IOException ignored){}
+        LinearLayout f=fields();TextView v=tx(s,14,TEXT,false);v.setTextIsSelectable(true);add(f,v);dialog("Источники звуков").setView(scrollForm(f)).setPositiveButton("Закрыть",null).show();
+    }
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Stillwave</string>
+    <color name="icon_background">#282433</color>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#161519</item>
+        <item name="android:colorAccent">#FFB6A2</item>
+        <item name="android:colorControlHighlight">#30FFB6A2</item>
+        <item name="android:navigationBarColor">#161519</item>
+        <item name="android:statusBarColor">#161519</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
