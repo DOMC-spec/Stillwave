@@ -16,15 +16,21 @@ final class WakeStartLease {
     private WakeStartLease(){}
     static synchronized String acquire(Context context){
         String id=UUID.randomUUID().toString();
-        PowerManager.WakeLock lock=context.getSystemService(PowerManager.class)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:AlarmStart");
-        lock.setReferenceCounted(false);lock.acquire(TIMEOUT);active.put(id,lock);
+        PowerManager power=context.getSystemService(PowerManager.class);
+        if(power==null)return null;
+        PowerManager.WakeLock lock;
+        try{
+            lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:AlarmStart");
+            lock.setReferenceCounted(false);lock.acquire(TIMEOUT);
+        }catch(RuntimeException unavailable){return null;} // still allow the authorized service start
+        active.put(id,lock);
         new Handler(Looper.getMainLooper()).postDelayed(()->release(id),TIMEOUT);
         return id;
     }
     static synchronized void release(String id){
         if(id==null)return;
         PowerManager.WakeLock lock=active.remove(id);
-        if(lock!=null&&lock.isHeld())lock.release();
+        if(lock!=null)try{if(lock.isHeld())lock.release();}
+        catch(RuntimeException timedOut){ /* OS timeout may already have released it. */ }
     }
 }
