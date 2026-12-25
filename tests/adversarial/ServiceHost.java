@@ -22,5 +22,17 @@ public class ServiceHost {
   s.setSharedAudio(false);s.play();s.onStartCommand(((Context)s).queued,0,4);AudioManager os2=((Context)s).audio;AudioFocusRequest pending=os2.held;s.setSharedAudio(true);pending.send(-1);ck(s.snapshot().loading,"stale during prepare cancelled legitimate shared playback");os2.give=false;s.setSharedAudio(false);ck(!s.snapshot().loading&&!s.snapshot().playing,"refused focus while preparing did not cancel");MixerEngine.instance.prepare();ck(!s.snapshot().playing,"late onPrepared revived canceled session");s.stopPlayback();s.onDestroy();
   System.out.println("PASS: actual PlaybackService host integration: media focus opt-in and denial before/during play, old callbacks, unplug, no resume on gain, master & wake envelopes, silence at zero across sessions, state persisted, no startup play.");
  }
- public static void main(String[] args)throws Exception{test();}
+ static void sleepProfile(){
+  PlaybackService s=new PlaybackService();s.onCreate();
+  ck(s.snapshot().deepSleep,"existing installation without a profile did not default to Deep");
+  float[] levels=s.snapshot().baseLevels;s.setDeepSleep(false);
+  ck(!s.snapshot().deepSleep&&!s.snapshot().playing&&!s.snapshot().loading&&Arrays.equals(levels,s.snapshot().baseLevels)&&((Context)s).queued==null,"profile selection started playback or overwrote the mix");
+  s.selectScene("sleep");ck(!s.snapshot().deepSleep,"scene reset profile");
+  s.applyMix("sleep",new float[]{.4f,0,0,0,0,0});ck(!s.snapshot().deepSleep&&s.snapshot().levels.length==18,"old mix changed choice or layer count");
+  s.onDestroy();s=new PlaybackService();s.onCreate();ck(!s.snapshot().deepSleep&&!s.snapshot().playing,"profile did not persist across service recreation");
+  s.getSharedPreferences("playback_audio_v1",0).edit().putFloat("deep_sleep",.7f).apply();
+  s.onDestroy();s=new PlaybackService();s.onCreate();ck(s.snapshot().deepSleep&&!s.snapshot().playing,"malformed preference failed to default safely");
+  s.onDestroy();System.out.println("PASS: cold/malformed profile defaults, saved Classic choice, existing mix, no auto-start");
+ }
+ public static void main(String[] args)throws Exception{test();sleepProfile();}
 }

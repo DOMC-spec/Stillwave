@@ -20,7 +20,7 @@ public final class PlaybackService extends Service {
     private static final int NOTICE=8;
     private static final long SCENE_MS=4000,SLIDER_MS=160;
     private static final String FOCUS_ERROR="Звук сейчас занят другим приложением.";
-    private static final String AUDIO_SETTINGS="playback_audio_v1",SHARED_AUDIO="shared_audio",MASTER_VOLUME="master_volume";
+    private static final String AUDIO_SETTINGS="playback_audio_v1",SHARED_AUDIO="shared_audio",MASTER_VOLUME="master_volume",DEEP_SLEEP="deep_sleep";
     private final MixProfile profile=new MixProfile();
     private final SessionTimer timer=new SessionTimer(),wakeTimer=new SessionTimer();
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -33,6 +33,7 @@ public final class PlaybackService extends Service {
     private PlaybackOutput output;
     private NotificationManager notices;
     private PowerManager.WakeLock cpu;
+    private boolean deepSleep=true;
     private boolean playing,loading,engaged,foreground,waking;
     private float wakeTarget=.55f;
     private final PlayGate gate=new PlayGate();
@@ -49,7 +50,7 @@ public final class PlaybackService extends Service {
     public final class LocalBinder extends Binder { public PlaybackService getService(){return PlaybackService.this;} }
     public static final class State {
         public final String scene,phase,error;
-        public final boolean playing,loading,adaptive,pomodoro,waking,sharedAudio;
+        public final boolean playing,loading,adaptive,pomodoro,waking,sharedAudio,deepSleep;
         public final float masterVolume;
         public final float[] levels,baseLevels;
         public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision;
@@ -60,7 +61,7 @@ public final class PlaybackService extends Service {
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
             waking=s.waking;mixRevision=s.mixRevision;wakeRemainingMs=s.wakeTimer.sleepLeft(n);
-            sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
+            deepSleep=s.deepSleep;sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
         }
     }
     public State snapshot(){return new State(this,now());}
@@ -74,6 +75,8 @@ public final class PlaybackService extends Service {
         cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Stillwave:Playback");
         cpu.setReferenceCounted(false);
         SharedPreferences prefs=getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE);
+        try{deepSleep=prefs.getBoolean(DEEP_SLEEP,true);}catch(ClassCastException bad){deepSleep=true;}
+        engine.deepSleep(deepSleep);
         output=new PlaybackOutput(new PlaybackOutput.Settings(){
             @Override public boolean sharedAudio(){
                 try{return prefs.getBoolean(SHARED_AUDIO,false);}catch(ClassCastException e){return false;}
@@ -129,6 +132,12 @@ public final class PlaybackService extends Service {
     }
     public void setMasterVolume(float value){
         if(output.setMasterVolume(value,now(),playing))wakeTick();
+    }
+    /** Timbre preference, independent of fader levels, named mixes and transport. */
+    public void setDeepSleep(boolean enabled){
+        if(enabled==deepSleep)return;
+        deepSleep=enabled;getSharedPreferences(AUDIO_SETTINGS,MODE_PRIVATE).edit().putBoolean(DEEP_SLEEP,enabled).apply();
+        engine.deepSleep(enabled&&!waking);
     }
     public void selectScene(String id){
         if(profile.scene.equals(id))return;
@@ -243,7 +252,7 @@ public final class PlaybackService extends Service {
             long n=now();reconcilePhase(n);
             int h=hour();float[] targets=profile.levels(h);
             resumedAt=n;lastPart=MixProfile.daypart(h);
-            engine.scene(profile.scene);engine.mix(targets,n,0);playing=true;
+            engine.deepSleep(deepSleep&&!waking);engine.scene(profile.scene);engine.mix(targets,n,0);playing=true;
             if(!cpu.isHeld())cpu.acquire();
             releaseStartupLease(); // transfer CPU ownership without an uncovered interval
             timer.resume(n);if(waking)wakeTimer.resume(n);
