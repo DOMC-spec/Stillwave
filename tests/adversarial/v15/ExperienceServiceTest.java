@@ -27,8 +27,8 @@ public final class ExperienceServiceTest {
         s.setScenario(ScenarioPlan.PROGRAMMING,2);ok(!s.snapshot().pomodoro&&s.snapshot().scenario!=null,"scenario left pomo");
         ServiceHost.play(s);s.cancelScenario();ok(s.snapshot().playing&&s.snapshot().scenario==null,"cancel stopped transport");
         s.setScenario(ScenarioPlan.POWER_NAP,2);
-        s.onStartCommand(new Intent(s,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE)
-                .putExtra(PlaybackService.EXTRA_WAKE_SCENE,"nature").putExtra(PlaybackService.EXTRA_WAKE_MUSIC,.35f),0,7);
+        s.onStartCommand(WakeFixtures.finalWith(s,new Intent(s,PlaybackService.class).setAction(PlaybackService.ACTION_WAKE)
+                .putExtra(PlaybackService.EXTRA_WAKE_SCENE,"nature").putExtra(PlaybackService.EXTRA_WAKE_MUSIC,.35f)),0,7);
         MixerEngine.instance.prepare();s.setScenario(ScenarioPlan.WIND_DOWN,1);s.setSleepTimer(22);s.setPomodoro(1,1);
         ok(s.snapshot().waking&&s.snapshot().playing&&s.snapshot().scenario==null
             &&!s.snapshot().pomodoro&&s.snapshot().sleepRemainingMs==0,"alarm/timers collided");

@@ -17,5 +17,4 @@ if 'getPackageName()' not in path('android.content.Context').read_text():extra+=
 add('android.content.Context',extra+'public boolean allowForeground=true;')
 p=path('android.content.Context');p.write_text(p.read_text().replace('queued=i;return null;', 'if(!allowForeground)return null;queued=i;return this;'))
 add('android.content.Intent','public static final String ACTION_MAIN="main";public static final int FLAG_ACTIVITY_NEW_TASK=4;private android.net.Uri uri;public Intent(String a,android.net.Uri u){action=a;uri=u;}public Intent setData(android.net.Uri u){uri=u;return this;}public android.net.Uri getData(){return uri;}')
-add('android.content.SharedPreferences','public SharedPreferences clear(){d.clear();return this;}public boolean commit(){return true;}'+''.join('public '+t+' get'+k+'(String key,'+t+' v){return ('+t+')d.getOrDefault(key,v);} public SharedPreferences put'+k+'(String key,'+t+' v){d.put(key,v);return this;}' for k,t in [('String','String'),('Long','long'),('Int','int')]))
 add('io.domc.stillwave.WakeStartLease','static String acquire(android.content.Context c){return null;}')

@@ -3,7 +3,17 @@ src=Path(__file__).parent/'servicestubs'
 def stub(full,body):
  name=full.split(' ')[0];p,n=name.rsplit('.',1);f=src/(name.replace('.','/')+'.java');f.parent.mkdir(exist_ok=True,parents=True);suffix=full.partition(' ')[2]; f.write_text('package '+p+'; public '+('interface '+n if suffix=='interface' else 'class '+n+(' '+suffix if suffix else ''))+'{'+body+'}')
 stub('android.content.Context','''public static final int MODE_PRIVATE=0,RECEIVER_NOT_EXPORTED=4;static final java.util.Map<String,SharedPreferences> pp=new java.util.HashMap<>();public SharedPreferences getSharedPreferences(String k,int m){return pp.computeIfAbsent(k,x->new SharedPreferences());}public int motionPermission=-1;public int checkSelfPermission(String name){return motionPermission;}public final android.hardware.SensorManager sensors=new android.hardware.SensorManager();public final android.media.AudioManager audio=new android.media.AudioManager();public <T>T getSystemService(Class<T> c){try{return c==android.media.AudioManager.class?c.cast(audio):c==android.hardware.SensorManager.class?c.cast(sensors):c.getConstructor().newInstance();}catch(Exception x){throw new RuntimeException(x);}}public void registerReceiver(BroadcastReceiver r,IntentFilter f){}public void registerReceiver(BroadcastReceiver r,IntentFilter f,int b){}public void unregisterReceiver(BroadcastReceiver r){}public Intent queued;public Object startForegroundService(Intent i){queued=i;return null;}''')
-stub('android.content.SharedPreferences','''public java.util.Map<String,Object> d=new java.util.HashMap<>();public boolean getBoolean(String k,boolean b){return (boolean)d.getOrDefault(k,b);}public float getFloat(String k,float f){return (float)d.getOrDefault(k,f);}public boolean contains(String k){return d.containsKey(k);}public int getInt(String k,int i){return (int)d.getOrDefault(k,i);}public SharedPreferences putInt(String k,int i){d.put(k,i);return this;}public SharedPreferences edit(){return this;}public SharedPreferences putBoolean(String k,boolean b){d.put(k,b);return this;}public SharedPreferences putFloat(String k,float f){d.put(k,f);return this;}public void apply(){}''')
+stub('android.content.SharedPreferences', """public final java.util.Map<String,Object> d=new java.util.HashMap<>();
+public java.util.Map<String,?> getAll(){return new java.util.HashMap<>(d);} public boolean contains(String k){return d.containsKey(k);}
+public boolean getBoolean(String k,boolean v){return (boolean)d.getOrDefault(k,v);} public int getInt(String k,int v){return (int)d.getOrDefault(k,v);}
+public long getLong(String k,long v){return (long)d.getOrDefault(k,v);} public float getFloat(String k,float v){return (float)d.getOrDefault(k,v);}
+public String getString(String k,String v){return (String)d.getOrDefault(k,v);} public Editor edit(){return new Editor();}
+public class Editor {private final java.util.Map<String,Object> writes=new java.util.HashMap<>(); private boolean cleared;
+public Editor clear(){cleared=true;return this;} public Editor remove(String key){writes.put(key,null);return this;}
+public Editor putLong(String k,long v){writes.put(k,v);return this;} public Editor putString(String k,String v){writes.put(k,v);return this;}
+public Editor putFloat(String k,float v){writes.put(k,v);return this;} public Editor putBoolean(String k,boolean v){writes.put(k,v);return this;}
+public Editor putInt(String k,int v){writes.put(k,v);return this;} public void apply(){commit();} public boolean commit(){synchronized(d){if(cleared)d.clear();for(java.util.Map.Entry<String,Object> e:writes.entrySet()){if(e.getValue()==null)d.remove(e.getKey());else d.put(e.getKey(),e.getValue());}}return true;}}
+""")
 stub('android.Manifest','public static class permission{public static final String ACTIVITY_RECOGNITION="android.permission.ACTIVITY_RECOGNITION";}')
 stub('android.content.pm.PackageManager','public static final int PERMISSION_GRANTED=0;')
 stub('android.hardware.Sensor','public static final int TYPE_STEP_DETECTOR=18,TYPE_LIGHT=5;')
@@ -50,20 +60,5 @@ if __name__=='__main__':
     mixer.write_text(mixer.read_text().replace('void scene(String s){}',
         'String scene="sleep";float rhythm,bpm;boolean lofi; void scene(String s){scene=s;}void activity(float r,boolean l,float b){if(!"focus".equals(scene)&&!"walk".equals(scene)){rhythm=0;lofi=false;return;}rhythm=r;lofi=l;bpm=b;}AudioVisualSignal.Frame visualSignal(long n){return new AudioVisualSignal.Frame(.3f,.2f,.1f,.4f);}'))
 
-# Aggregate statistics are flushed atomically, through the real SharedPreferences.Editor shape.
-prefs=src/'android/content/SharedPreferences.java'
-prefs.write_text(prefs.read_text().replace('public SharedPreferences edit(){return this;}', '''
- public java.util.Map<String,?> getAll(){return new java.util.HashMap<>(d);}
- public Editor edit(){return new Editor();}
- public class Editor{
-   private final java.util.Map<String,Object> writes=new java.util.HashMap<>();private boolean cleared;
-   public Editor clear(){cleared=true;return this;}
-   public Editor putLong(String k,long v){writes.put(k,v);return this;}
-   public Editor putBoolean(String k,boolean v){writes.put(k,v);return this;}
-   public Editor putFloat(String k,float v){writes.put(k,v);return this;}
-   public Editor putInt(String k,int v){writes.put(k,v);return this;}
-   public void apply(){if(cleared)d.clear();d.putAll(writes);}
- }
-'''))
 if __name__=='__main__':
     mixer.write_text(mixer.read_text().replace('boolean hasAssets()', 'boolean hasListeningOutput(){return open&&master>0;}boolean hasAssets()'))

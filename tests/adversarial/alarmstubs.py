@@ -17,7 +17,8 @@ data={
 'io.domc.stillwave.PlaybackService':'public static final String ACTION_WAKE="wake",EXTRA_WAKE_SCENE="scene",EXTRA_WAKE_GAIN="gain",EXTRA_WAKE_MUSIC="music";'
 }
 if __name__=='__main__':
- for spec,body in data.items():
-  name,s,*_=spec.partition(' '); par,n=name.rsplit('.',1);decl=spec[spec.index(n):]; f=src/(name.replace('.','/')+'.java'); f.parent.mkdir(exist_ok=True,parents=True)
-  if n=="Activity":decl+=" extends android.content.Context"
-  f.write_text('package '+par+'; public class '+decl+'{'+body+'}')
+ if __name__ == '__main__':
+    for spec,body in data.items():
+      name,s,*_=spec.partition(' '); par,n=name.rsplit('.',1);decl=spec[spec.index(n):]; f=src/(name.replace('.','/')+'.java'); f.parent.mkdir(exist_ok=True,parents=True)
+      if n=="Activity":decl+=" extends android.content.Context"
+      f.write_text('package '+par+'; public class '+decl+'{'+body+'}')
