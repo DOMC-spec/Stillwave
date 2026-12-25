@@ -1,0 +1,18 @@
+# Focus — investigation of intermittent audio gaps
+Date: 25.12.2026. Tested app revision 0dc45a787c63a0edc5c58e0263ef0dc12563bd7d (1.6.1), with identical audio assets/transport to preceding visual builds. Related [SW-F04](https://github.com/DOMC-spec/Stillwave/issues/4). A transient drop was audible on a physical Android device; no native capture/time correlation is available yet. Do not equate host validation with device reproduction.
+
+## Offline source tests
+Focus defaults: rain 58%, forest 24%, wind 12%, white noise 18%, live score 24%, track gain 0.33. Loop lengths 23.0, 71.0, 13.2, 39.0 seconds respectively.
+- White noise: exact 39.000 s, 44.1 kHz mono, 1,719,900 decoded frames. 100 ms RMS windows −30.45…−29.98 dBFS, median −30.21 dBFS; seam-centered window −30.21 dBFS. Last/first sample step 0.009955 FS, not exceptional vs ordinary samples. No silent or faded interval. Other default recordings also have continuous decoded signal and ordinary seam steps.
+- Five independent 600 s Focus procedural renders (three default ambient seeds, full techno, 75% lo-fi) = 50 minutes. Default ambient had no 100 ms sustained dip >6 dB below median after starting. Full techno has intentional rhythmic rests (up to 400 ms in individual generated score) rather than loss of white noise. With default background levels present, all five full mixed renders had no ≥6 dB median-drop windows of 10–500 ms, no exact-zero run, no clipping. White-noise seam pre/post mixed RMS changes −1.82…+1.25 dB.
+- `python3 tools/check_packaged_audio.py` PASS on all 16 stored recordings with matched hashes and decoded peaks; complete eighteen-layer peak bound 0.893372/0.911890 FS.
+
+## Native paths and reproductions
+- 240 s independently simulated real-service default Focus: four recorded lanes retain the same steady gain, no decoder reopen caused by the service, one AudioTrack score, no scene/focus resets. Android focus duck retains playing; full loss pauses and focus gain alone does not resume.
+- Recorded layers use `MediaPlayer.setLooping(true)`. Host tests model MediaPlayer API behavior, not hardware decode/seek continuity. The Android native loop boundary is a credible mechanism for a seam interruption, especially if the symptom repeats every 39 s. AOSP example: [NuPlayerDriver at event playback complete](https://android.googlesource.com/platform/frameworks/av/+/927bea3241dc300fb56df9c30f72f2b5b112de10/media/libmediaplayerservice/nuplayer/NuPlayerDriver.cpp#989) seeks to the beginning asynchronously; this does not establish timing on a particular device.
+- Capacity-limited simulated AudioTrack: default three-block (~128 ms) buffer clean under ordinary scheduling, a deliberately injected 160 ms producer stall produced a ~65 ms score gap, and six blocks (~256 ms) survived the same stall. This is a risk reproduction, not proof that the original handset experienced a stall.
+
+## Next targeted device test / candidate
+1. Solo white noise in mixer at audible level, listen for at least 90 s; note whether a brief drop repeats after ~39 s. Repeat with all other faders at zero and, if necessary, with wind/rain solo.
+2. If the periodic seam is confirmed, replace the affected recording's decoder restart with a sample-domain continuous loop (bounded decoded buffer / static AudioTrack loop points), preserving the existing licensed audio, layer gain, startup, mute, pause, and route semantics. The white-noise mono PCM size is about 3.44 MB in memory; no need to enlarge APK audio archive.
+3. If music rather than noise drops, instrument actual underrun and prebuffer/start thresholds and test a modestly larger AudioTrack buffer. Keep sample/gain/transport regression tests. Verify the exact observed route and device, not merely a simulation.
