@@ -125,7 +125,9 @@ public final class MainActivity extends Activity {
     private int color(int role){return getColor(role);}
     private int paletteSignature(){
         int h=17;
-        for(int role:new int[]{R.color.sw_background,R.color.sw_surface,R.color.sw_surface_high,R.color.sw_on_surface,R.color.sw_muted,R.color.sw_primary,R.color.sw_secondary,R.color.sw_on_accent,R.color.sw_nav,R.color.sw_selected_surface,R.color.sw_track})h=31*h+color(role);
+        for(int role:new int[]{R.color.sw_background,R.color.sw_surface,R.color.sw_surface_high,R.color.sw_on_surface,R.color.sw_muted,R.color.sw_primary,R.color.sw_secondary,R.color.sw_on_accent,R.color.sw_nav,R.color.sw_selected_surface,R.color.sw_track,
+                R.color.sw_res_paper,R.color.sw_res_violet,R.color.sw_res_rose,R.color.sw_res_peach,
+                R.color.sw_res_mid,R.color.sw_res_deep,R.color.sw_res_mauve})h=31*h+color(role);
         return h;
     }
     private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}

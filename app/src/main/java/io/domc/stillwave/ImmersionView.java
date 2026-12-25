@@ -171,7 +171,11 @@ final class ImmersionView extends View {
         if(isResonance()){
             if(!visibleNow())return false;
             super.performClick();
-            if(eligible()&&motion.running()){field.wave(clickX*getWidth(),clickY*getHeight());invalidate();}
+            // Transport can remain in "playing" while the actual signal has become silent
+            // since the last frame. Do not emboss a stationary, false pulse in that gap.
+            if(eligible()&&motion.running()&&audible(source.get())){
+                field.wave(clickX*getWidth(),clickY*getHeight());invalidate();
+            }
             clickX=clickY=.5f;return true;
         }
         if(!eligible()||!motion.running())return false;

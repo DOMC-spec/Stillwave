@@ -32,6 +32,15 @@ class StillwaveUITest(unittest.TestCase):
         self.assertNotIn('0xffffbaa7',A.lower())
         for role in ['sw_background','sw_primary','sw_secondary','sw_on_surface','sw_muted','sw_on_accent']:
             self.assertIn(role,late)
+    def test_resonance_uses_current_theme_and_recreates_for_every_role(self):
+        palette=colors('values-v31')
+        resume=A[A.index('private int paletteSignature()'):A.index('private LinearLayout col()')]
+        opening=A[A.index('private void showImmersion()'):A.index('private void immersionOptions(')]
+        roles=[r for r in palette if r.startswith('sw_res_')]
+        self.assertEqual(len(roles),7)
+        for role in roles:
+            self.assertIn('R.color.'+role,resume)
+            self.assertIn('R.color.'+role,opening)
     def test_slider_explicitly_measures_accessible_touch_area(self):
         slider=(MAIN/'java/io/domc/stillwave/MaterialSlider.java').read_text()
         self.assertIn('setMinimumHeight(Math.round(52*density))',slider)

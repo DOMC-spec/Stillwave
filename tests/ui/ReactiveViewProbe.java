@@ -99,7 +99,20 @@ final class ReactiveViewProbe{
         ok(draw(v)==held&&v.posted.isEmpty()&&m.reads==reads,"resonance freeze without polling");
         v.onDetachedFromWindow();
     }
-    public static void main(String[] args){resonanceGesture();dialogFocus();sameSignalDifferentStyle();
+    static void resonanceSilentTap(){
+        Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
+        v.w=540;v.h=960;v.setStyle(ImmersionStyle.RESONANCE);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();
+        long still=draw(v);SystemClock.time+=500;
+        v.onTouchEvent(xy(0,7,30,850));v.onTouchEvent(xy(1,7,30,850));
+        ok(draw(v)==still&&v.posted.isEmpty(),"initial silence gained a dormant wave");
+        SystemClock.time+=500;m.now=m.beat;v.setPlayback(s);still=draw(v);still=next(v);
+        // The frame callback has not seen the silence yet; the user taps between two draws.
+        m.now=AudioVisualSignal.SILENT;SystemClock.time+=500;
+        v.onTouchEvent(xy(0,7,30,850));v.onTouchEvent(xy(1,7,30,850));
+        ok(draw(v)==still&&v.posted.isEmpty(),"silence between frames created a phantom wave");
+        v.onDetachedFromWindow();
+    }
+    public static void main(String[] args){resonanceSilentTap();resonanceGesture();dialogFocus();sameSignalDifferentStyle();
         cancelDoesNotCommitDrag();
         Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
         s.levels[3]=.4f;v.setSignalSource(m);v.setPlayback(s);draw(v);ok(m.reads==0,"invisible sampled meter");
