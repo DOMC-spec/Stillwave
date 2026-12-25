@@ -2,10 +2,10 @@
 
 Optional real-entry-point instrumentation for an **isolated test install**, no AndroidX/JUnit dependencies.
 Build the target APK and this probe with the **same test signing key**. Default target package
-`io.domc.stillwave`; pass a different application ID for a side-by-side testing build.
+`io.domc.stillwave.beta`; pass a different application ID for a side-by-side testing build.
 
 ```sh
-tests/ui-device/build.sh io.domc.stillwave /tmp/Stillwave-ui-probe.apk
+tests/ui-device/build.sh io.domc.stillwave.beta /tmp/Stillwave-ui-probe.apk
 adb install /tmp/Stillwave-ui-probe.apk
 adb shell am instrument -w -r io.domc.stillwave.uicheck/io.domc.stillwave.test.UiProbe
 ```
