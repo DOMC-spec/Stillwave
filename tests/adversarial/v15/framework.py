@@ -7,7 +7,12 @@ from pathlib import Path
 import sys, subprocess, shutil
 
 root, work = map(Path, sys.argv[1:]); adv = root / 'tests/adversarial'
-subprocess.run([sys.executable, adv/'v12/engine_framework.py', work], check=True)
+# Some historical fixtures emit generated stubs alongside the Python script; run a
+# private copy even when testing a different agent's read-only material.
+suite=work/'fixture_source'; (suite/'v12').mkdir(parents=True)
+shutil.copy(adv/'v12/engine_framework.py',suite/'v12')
+for helper in adv.glob('*.py'): shutil.copy(helper,suite)
+subprocess.run([sys.executable, suite/'v12/engine_framework.py', work], check=True)
 shutil.copy(adv/'alarmstubs.py', work/'alarmstubs.py')
 subprocess.run([sys.executable, work/'alarmstubs.py'], check=True)
 src=work/'servicestubs'
@@ -41,8 +46,9 @@ public class SharedPreferences {
  public void apply(){commit();} public boolean commit(){synchronized(d){if(erase)d.clear();for(Map.Entry<String,Object> m:changed.entrySet()){if(m.getValue()==null)d.remove(m.getKey());else d.put(m.getKey(),m.getValue());}}return true;}
  }}''')
 p=dest('android.content.Context'); t=p.read_text().replace('queued=i;return null;', 'queued=i;return i;'); p.write_text(t)
-extend('android.content.Context','''public static final String ALARM_SERVICE="alarm";public final android.app.AlarmManager am=new android.app.AlarmManager();public Object getSystemService(String k){return am;}public Object getContentResolver(){return this;}''')
-extend('android.content.Intent','''public static final String ACTION_MAIN="main";public static final int FLAG_ACTIVITY_NEW_TASK=4;public android.net.Uri uri;public Intent(String a,android.net.Uri u){action=a;uri=u;}public Intent setData(android.net.Uri u){uri=u;return this;}public android.net.Uri getData(){return uri;} public Intent putExtra(String k,boolean v){d.put(k,v);return this;} public boolean getBooleanExtra(String k,boolean v){return (Boolean)d.getOrDefault(k,v);}''')
+if 'ALARM_SERVICE' not in dest('android.content.Context').read_text(): extend('android.content.Context','''public static final String ALARM_SERVICE="alarm";public final android.app.AlarmManager am=new android.app.AlarmManager();public Object getSystemService(String k){return am;}public Object getContentResolver(){return this;}''')
+if 'ACTION_MAIN' not in dest('android.content.Intent').read_text(): extend('android.content.Intent','''public static final String ACTION_MAIN="main";public static final int FLAG_ACTIVITY_NEW_TASK=4;public android.net.Uri uri;public Intent(String a,android.net.Uri u){action=a;uri=u;}public Intent setData(android.net.Uri u){uri=u;return this;}public android.net.Uri getData(){return uri;}''')
+if 'getBooleanExtra' not in dest('android.content.Intent').read_text(): extend('android.content.Intent','''public Intent putExtra(String k,boolean v){d.put(k,v);return this;} public boolean getBooleanExtra(String k,boolean v){return (Boolean)d.getOrDefault(k,v);}''')
 put('android.app.PendingIntent','''package android.app;
 import android.content.*; import java.util.*;
 public class PendingIntent {public static final int FLAG_IMMUTABLE=1,FLAG_UPDATE_CURRENT=2,FLAG_NO_CREATE=4;public final Intent i;final String key;static final Map<String,PendingIntent> all=new HashMap<>(); PendingIntent(String k,Intent i){this.key=k;this.i=i;}public void cancel(){all.remove(key);}
