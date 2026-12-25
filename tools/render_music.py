@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render two original Stillwave v1.1 sound beds from analytic oscillators.
+"""Render two original Stillwave sound beds from analytic oscillators.
 No input recordings, MIDI, remote models, extracted melodies or external assets.
 Usage: python3 tools/render_music.py OUT_DIR   (requires NumPy, FFmpeg/Vorbis)
 """
