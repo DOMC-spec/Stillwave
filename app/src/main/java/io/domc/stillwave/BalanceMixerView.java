@@ -51,7 +51,7 @@ final class BalanceMixerView extends LinearLayout {
         track=color(R.color.sw_track);marked=color(R.color.sw_selected_surface);
         setOrientation(VERTICAL);setPadding(dp(12),dp(15),dp(12),dp(10));setBackground(shape(surface,24));
         addView(label("Баланс звука",20,text,true),line());
-        TextView hint=label("Влево и вправо — баланс шума и океана. Вверх и вниз — громкость двух музыкальных генераторов. Их пропорция сохраняется, а высота точки показывает более громкий из них.",14,muted,false);
+        TextView hint=label("Влево — белый шум, вправо — океан. Вверх и вниз — общая громкость генераторов сна и пробуждения. Четыре процента показывают отдельные уровни; точная настройка меняет каждый независимо.",14,muted,false);
         hint.setPadding(0,dp(4),0,dp(8));addView(hint,line());
 
         for(int i=0;i<edges.length;i++){
