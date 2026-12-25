@@ -33,6 +33,7 @@ final class MusicStream {
     void scene(String id,boolean deepSleep){score.scene(id,deepSleep);}
     void activity(float rhythm,boolean lofi,float bpm){score.activity(rhythm,lofi,bpm);}
     void addSignal(AudioVisualSignal.Mix mix,long now){meter.addTo(mix,epoch,now,level);}
+    long pollFrames(long now){return meter.pollFrames(epoch,now,level);}
     synchronized void gain(float value){
         if(closed||value==level)return;
         if(!(value>=0&&value<=1))throw new IllegalArgumentException("Invalid music volume");

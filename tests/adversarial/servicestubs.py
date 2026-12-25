@@ -66,4 +66,4 @@ prefs.write_text(prefs.read_text().replace('public SharedPreferences edit(){retu
  }
 '''))
 if __name__=='__main__':
-    mixer.write_text(mixer.read_text().replace('boolean hasAssets()', 'boolean hasListeningOutput(){return open&&master>0;}boolean hasAssets()'))
+    mixer.write_text(mixer.read_text().replace('boolean hasAssets()', 'long pollScoreMillis(long now){return 0;}boolean hasRecordingOutput(){return open&&master>0;}boolean hasAssets()'))

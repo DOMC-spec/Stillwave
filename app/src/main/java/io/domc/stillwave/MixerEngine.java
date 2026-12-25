@@ -214,11 +214,16 @@ final class MixerEngine {
         }
         return signalMix.frame();
     }
-    /** Confirms a started, nonzero-gain app output, not whether the listener or hardware heard it. */
-    boolean hasListeningOutput(){
+    boolean hasRecordingOutput(){
         if(!active)return false;
-        for(int i=0;i<started.length;i++)if(started[i]&&(scores[i]!=null||recordingGain[i]>0))return true;
+        for(int i=0;i<started.length;i++)if(started[i]&&recordingGain[i]>0)return true;
         return false;
+    }
+    /** Parallel score lanes overlap; never sum their playing time. No native position polling. */
+    long pollScoreMillis(long now){
+        long frames=0;
+        for(MusicStream score:scores)if(score!=null)frames=Math.max(frames,score.pollFrames(now));
+        return frames*1000/EndlessScore.RATE;
     }
     void pause(){
         active=false;

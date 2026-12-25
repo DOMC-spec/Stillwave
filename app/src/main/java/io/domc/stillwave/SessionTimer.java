@@ -29,6 +29,13 @@ final class SessionTimer {
     // A confirmed bedtime session may exceed the ordinary two-hour timer. Start its
     // monotonic deadline immediately, including while media prepares; never persist or replay it.
     void untilDawn(long ms,long now){mode=SLEEP;sleepLength=Math.max(0,ms);resetClock(now);resume(now);}
+    // A gain envelope within the existing untilDawn deadline, not another job or wake source.
+    private long nightIntroLength(){return Math.max(1,Math.min(20*MIN,sleepLength/2));}
+    boolean nightSettling(long now){return elapsed(now)<nightIntroLength();}
+    float nightGain(long now){
+        float t=Math.max(0,Math.min(1,elapsed(now)/(float)nightIntroLength()));
+        return 1f-.28f*t*t*(3-2*t);
+    }
     static final long DAWN_LEAD=300_000L,DAWN_TAIL=4000L;
     // The prelude has a wall-time-derived length; the last four seconds are only a
     // release in case Android does not deliver the independent final alarm.

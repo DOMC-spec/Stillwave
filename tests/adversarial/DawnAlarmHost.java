@@ -41,7 +41,7 @@ public class DawnAlarmHost {
   arm();at(250000);pre=deliver(early);android.provider.Settings.Global.boot++;ok(!AlarmScheduler.take(c,pre)&&deliver(main)==null,"new boot");
   arm();at(250000);pre=deliver(early);loseProcess();
   ok(!AlarmScheduler.take(c,pre)&&deliver(early)==null,"no queued pre replay after process death");at(-1);ok(AlarmScheduler.take(c,deliver(main)),"process died but final still authorized");
-  arm();at(250000);pre=deliver(early);AlarmScheduler.dispatchFailed(pre);ok(!AlarmScheduler.take(c,pre),"undispatched still authorized");at(-1);ok(AlarmScheduler.take(c,deliver(main)),"failed prelude disarmed final");
+  arm();at(250000);pre=deliver(early);AlarmScheduler.dispatchFailed(c,pre);ok(!AlarmScheduler.take(c,pre),"undispatched still authorized");at(-1);ok(AlarmScheduler.take(c,deliver(main)),"failed prelude disarmed final");
   arm();Intent beforeFail=main;c.am.failIn=2;
   ok(!AlarmScheduler.scheduleAt(c,AlarmHost.inFuture(),"relax",.4f,1,true)&&c.am.times.size()==2,"partial registration leaked or cancelled old");
   at(-1);ok(AlarmScheduler.take(c,deliver(beforeFail)),"quota failure erased previous morning");
