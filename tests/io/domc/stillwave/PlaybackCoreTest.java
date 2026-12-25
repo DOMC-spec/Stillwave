@@ -7,11 +7,11 @@ public final class PlaybackCoreTest {
     static void near(float v,float expected){if (Math.abs(v-expected)>.0001f) throw new AssertionError(v+" != "+expected);}
     static void verify(String name,Runnable check){check.run();cases++;System.out.println("PASS "+name);}
     public static void main(String[] args) {
-        verify("sleep uses a low, independently adjustable music bed; silent in the other default scenes",()->{
-            MixProfile p=new MixProfile();ok(MixProfile.KEYS.length==8);
+        verify("sleep uses a low, independently adjustable music bed; Focus/Relax receive a gentle live score; nature opts out",()->{
+            MixProfile p=new MixProfile();ok(MixProfile.KEYS.length==18);
             for(String scene:new String[]{"focus","relax","nature","sleep"}){
                 p.select(scene,true);float[] base=p.baseLevels();
-                ok(scene.equals("sleep")?base[6]>0&&base[6]<.5f:base[6]==0);near(base[7],0);
+                near(base[6],scene.equals("sleep")?.38f:scene.equals("focus")?.24f:scene.equals("relax")?.32f:0);near(base[7],0); for(int i=8;i<base.length;i++)near(base[i],0);
             }
             float rain=p.baseLevels()[0];p.set(6,0);p.adaptive=true;near(p.levels(22)[6],0);near(p.baseLevels()[0],rain);
         });
@@ -67,7 +67,7 @@ public final class PlaybackCoreTest {
             ok(!p.apply("Bad",new float[]{1,Float.NaN}));ok("My mix".equals(p.scene));
             boolean[] available={true,true,false,true,false,false,true,true};
             float[] gains=p.gains(6,available);near(gains[2],0);near(gains[4],0);
-            near(gains[0],.55f);near(gains[1],.55f);
+            near(gains[0],MixProfile.TRACK_GAIN);near(gains[1],MixProfile.TRACK_GAIN);
             p.apply("Mute",new float[8]);for(float v:p.gains(23,available)) near(v,0);
         });
         verify("a slider can settle quickly without finishing the scene transition of another layer",()->{
@@ -120,12 +120,12 @@ public final class PlaybackCoreTest {
             ok(!new PlayGate().deliver(next));
         });
         verify("raising a second layer does not attenuate the first, even at full scale",()->{
-            MixProfile p=new MixProfile();boolean[] on={true,true,true,true,true,true,true,true};
-            p.apply("Solo",new float[]{1,0,0,0,0,0,0,0});near(p.gains(0,on)[0],.55f);
+            MixProfile p=new MixProfile();boolean[] on=new boolean[18];java.util.Arrays.fill(on,true);
+            p.apply("Solo",new float[]{1,0,0,0,0,0,0,0});near(p.gains(0,on)[0],MixProfile.TRACK_GAIN);
             for(int i=1;i<MixProfile.KEYS.length;i++)p.set(i,1);
-            near(p.gains(0,on)[0],.55f);
-            // Conservatively rounded linear peaks for the six hash-pinned recordings in docs/audio-manifest.json.
-            float[] peakBound={.204f,.291f,.388f,.252f,.113f,.227f,.12f,.12f};
+            near(p.gains(0,on)[0],MixProfile.TRACK_GAIN);
+            // Conservatively rounded linear peaks for every recording (see the three manifests) and two live voice outputs.
+            float[] peakBound={.204f,.291f,.388f,.252f,.113f,.227f,.12f,.12f,.115f,.103f,.113f,.111f,.112f,.109f,.109f,.111f,.119f,.120f};
             float worst=0;float[] gains=p.gains(0,on);for(int i=0;i<peakBound.length;i++)worst+=peakBound[i]*gains[i];ok(worst<.946f);
         });
         verify("reselecting the current scene or starting Pomodoro in Focus keeps manual mutes",()->{
@@ -135,7 +135,7 @@ public final class PlaybackCoreTest {
             p.select("sleep",true);ok(p.levels(6)[0]>0);
         });
         verify("scheduled stock Focus explicitly restores the chosen signal even after muting live Focus",()->{
-            MixProfile p=new MixProfile();for(int i=0;i<6;i++)p.set(i,0);
+            MixProfile p=new MixProfile();for(int i=0;i<MixProfile.KEYS.length;i++)p.set(i,0);
             for(float value:p.levels(22))near(value,0);
             ok(p.usePreset("focus",true));ok(p.baseLevels()[0]>.5f);
         });
@@ -152,6 +152,22 @@ public final class PlaybackCoreTest {
             near(p.baseLevels()[0],.60f);near(p.levels(22)[0],.60f*.83f);
             near(p.levels(8)[0],.60f*1.04f);near(p.levels(8)[1],0);
             p.set(2,.25f);near(p.levels(8)[2],.25f);near(p.levels(22)[2],.25f);
+        });
+        verify("six/eight-channel custom wake snapshots zero-extend; only requested wake soundtrack can play",()->{
+            MixProfile p=new MixProfile();
+            for(int len:new int[]{6,8,18}){
+                float[] snapshot=new float[len];java.util.Arrays.fill(snapshot,.6f);
+                ok(p.useWake("sleep",snapshot,0));float[] out=p.levels(22);near(out[0],.6f);
+                near(out[6],0);near(out[7],0);for(int i=8;i<14;i++)near(out[i],len==18?.6f:0);
+                for(int i=14;i<18;i++)near(out[i],0);
+                ok(p.useWake("sleep",snapshot,.35f));near(p.levels(22)[7],.35f);
+            }
+        });
+        verify("detail-only recordings ignore changes to the live music axis",()->{
+            MixProfile p=new MixProfile();
+            for(int i=8;i<18;i++)ok(p.set(i,i/20f));
+            ok(p.setMusicBalance(0,false,12));ok(p.setMusicBalance(.25f,false,12));
+            for(int i=8;i<18;i++)near(p.levels(12)[i],i/20f);
         });
         System.out.println(cases+" playback core cases passed");
     }

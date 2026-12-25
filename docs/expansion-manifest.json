@@ -1,0 +1,170 @@
+[
+  {
+    "file": "pink_noise.ogg",
+    "sha256": "ddd0ef5d799b75820e8528e677eb6ade428f5f36fbffd47d97c0cde835e37a34",
+    "bytes": 67734,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 352800,
+    "channel_peaks": [
+      0.11439705640077591
+    ],
+    "rms_dbfs": [
+      -29.84803640213906
+    ],
+    "wrap_step": [
+      0.012399489060044289
+    ],
+    "p99_adjacent": [
+      0.06267821043729782
+    ],
+    "wrap_rms_delta_db": 0.1318869632862293
+  },
+  {
+    "file": "storm.ogg",
+    "sha256": "e50229d3d26ad0af1fcfcb7834b33422876aa119a215ac14f683c2f9e7ddf209",
+    "bytes": 104528,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 595350,
+    "channel_peaks": [
+      0.10214227437973022
+    ],
+    "rms_dbfs": [
+      -31.19566696730056
+    ],
+    "wrap_step": [
+      0.0030444348230957985
+    ],
+    "p99_adjacent": [
+      0.014771116897463799
+    ],
+    "wrap_rms_delta_db": 0.04604903854645619
+  },
+  {
+    "file": "creek.ogg",
+    "sha256": "89c1d2b2efe3ffdd67d166fa140c6805add4eebfaf2d69e04ef317f8d3b71b00",
+    "bytes": 74752,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 396900,
+    "channel_peaks": [
+      0.11172973364591599
+    ],
+    "rms_dbfs": [
+      -30.72721831502414
+    ],
+    "wrap_step": [
+      0.002808894030749798
+    ],
+    "p99_adjacent": [
+      0.057489875704050064
+    ],
+    "wrap_rms_delta_db": 0.08050323908401841
+  },
+  {
+    "file": "fireplace.ogg",
+    "sha256": "9f4a17b4661b1360a0115a391cfb28cbf23369b7ef8ccae5cfa4aeb85e569825",
+    "bytes": 68664,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 374850,
+    "channel_peaks": [
+      0.11009673029184341
+    ],
+    "rms_dbfs": [
+      -30.783553341789084
+    ],
+    "wrap_step": [
+      0.0007151192985475063
+    ],
+    "p99_adjacent": [
+      0.023637991398572922
+    ],
+    "wrap_rms_delta_db": 0.039554770258164784
+  },
+  {
+    "file": "night_forest.ogg",
+    "sha256": "bdd41befaae57025c7e1efbf9fd61ddf51410c1b797f6dc48062932b3f7099dd",
+    "bytes": 97513,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 529200,
+    "channel_peaks": [
+      0.11194499582052231
+    ],
+    "rms_dbfs": [
+      -30.530825992743978
+    ],
+    "wrap_step": [
+      0.007555860560387373
+    ],
+    "p99_adjacent": [
+      0.04095323011279106
+    ],
+    "wrap_rms_delta_db": -0.08769627381461595
+  },
+  {
+    "file": "window_rain.ogg",
+    "sha256": "5fd49cfaa954a6609ab4ebda7c97999b2140e6b624657d38c07328d5141d5127",
+    "bytes": 75280,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 396900,
+    "channel_peaks": [
+      0.10833786427974701
+    ],
+    "rms_dbfs": [
+      -30.362509561982343
+    ],
+    "wrap_step": [
+      0.007180729880928993
+    ],
+    "p99_adjacent": [
+      0.034179918467998505
+    ],
+    "wrap_rms_delta_db": -0.11270875020860034
+  },
+  {
+    "file": "recorded_sleep.ogg",
+    "sha256": "d655416c9bbfaa22b3795f1c95ac8015db7ecacac194921d862ece558c8ad3bf",
+    "bytes": 102103,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 1411200,
+    "channel_peaks": [
+      0.1082865297794342
+    ],
+    "rms_dbfs": [
+      -27.773229463740442
+    ],
+    "wrap_step": [
+      0.003001946257427335
+    ],
+    "p99_adjacent": [
+      0.006713166832923889
+    ],
+    "wrap_rms_delta_db": 0.16137678368899286
+  },
+  {
+    "file": "recorded_relax.ogg",
+    "sha256": "cc49c2c2471f18a40cd20737070eefaf4775ac244e807d2785ecbfe09eb6edc5",
+    "bytes": 73150,
+    "sample_rate": 22050,
+    "channels": 1,
+    "decoded_frames": 1058400,
+    "channel_peaks": [
+      0.11045104265213013
+    ],
+    "rms_dbfs": [
+      -28.065102277940575
+    ],
+    "wrap_step": [
+      0.002543159993365407
+    ],
+    "p99_adjacent": [
+      0.008527852594852448
+    ],
+    "wrap_rms_delta_db": 0.030462491273312506
+  }
+]
