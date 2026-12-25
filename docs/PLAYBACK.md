@@ -11,3 +11,11 @@
 ## Music layers
 
 Sleep and wake have independently adjustable local music faders. The stock Sleep scene starts its gentle bed at 38%; Focus, Relax and Nature leave both music layers off. A newly scheduled alarm defaults to 50% wake music and stores this setting independently from its overall wake target. Selecting 0% leaves only the stock ambient scene. Even if the alarm scene is Sleep, the wake mix suppresses the sleep music; it does not play both beds automatically. The 60 s attack and end fade apply to the entire wake mix. Old, already-scheduled alarms retain 0% music on an in-place upgrade. Named mix storage reads six-fader v1 presets unchanged with both music layers muted; new v2 presets store all eight levels.
+
+## Два вида микшера
+
+Вид микшера — только локальная настройка экрана. Открытие и переключение не меняют звук. XY показывает текущую долю океана `ocean / (white + ocean)` и максимальную из двух музыкальных громкостей. Горизонтальная правка ставит белый шум и океан в парный баланс; вертикальная правка пропорционально меняет обе активные музыкальные дорожки, при 0 выключает обе. Если обе были отключены, повышение музыки включает фон текущего режима. Остальные слои не затрагиваются. При новой сцене или будильнике старый незавершённый жест прекращается, поскольку его снимок состояния устарел.
+
+## Общая громкость и совместный режим
+
+По умолчанию используется обычный аудиофокус Android. Опциональный совместный режим не запрашивает эксклюзивный фокус, поэтому другое медиа может звучать вместе со Stillwave; ОС и другое приложение всё равно определяют фактическое поведение, в частности при звонках. Мастер-громкость приложения ограничивает весь микс, включая пробуждение, без изменения системного уровня; при 0% звук отключён. Отключение наушников по-прежнему вызывает безопасную паузу.
