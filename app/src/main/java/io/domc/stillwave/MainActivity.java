@@ -108,6 +108,20 @@ public final class MainActivity extends Activity {
         Part(int color,int radius,Runnable run){super(MainActivity.this);setGravity(Gravity.CENTER);setMinimumHeight(d(48));setBackground(surface(color,radius));setClickable(true);setFocusable(true);setOnClickListener(v->run.run());setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);}
         @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
     }
+    private final class ScenePart extends Part {
+        private final Paint check=new Paint(Paint.ANTI_ALIAS_FLAG);
+        ScenePart(int fill,int radius,Runnable run){super(fill,radius,run);}
+        @Override protected void dispatchDraw(Canvas canvas){
+            super.dispatchDraw(canvas);
+            if(!isSelected())return;
+            check.setColor(color(R.color.sw_on_accent));check.setStyle(Paint.Style.STROKE);
+            check.setStrokeWidth(d(1.7f));check.setStrokeCap(Paint.Cap.ROUND);
+            float end=getWidth()-d(8),top=d(8);
+            canvas.drawLine(end-d(8),top+d(3),end-d(5),top+d(6),check);
+            canvas.drawLine(end-d(5),top+d(6),end,top,check);
+        }
+        @Override public void setSelected(boolean selected){super.setSelected(selected);invalidate();}
+    }
     private void asButton(Part p,String name){p.setContentDescription(name);for(int i=0;i<p.getChildCount();i++)p.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
     private Part iconButton(String key,String label,int color,int tint,Runnable action){Part b=new Part(color,16,action);b.addView(new Glyph(this,key,tint),lp(23,23));asButton(b,label);return b;}
     private Part wordButton(String label,int color,int tint,Runnable action){Part b=new Part(color,16,action);pad(b,12,10);TextView t=tx(label,15,tint,true);t.setGravity(Gravity.CENTER);b.addView(t);asButton(b,label);return b;}
@@ -152,7 +166,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<IDS.length;i++){
             if(i%columns==0){choices=row();choices.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choices);}
             final int n=i;
-            Part p=new Part(color(R.color.sw_surface),17,()->withService(()->service.selectScene(IDS[n])));
+            Part p=new ScenePart(color(R.color.sw_surface),17,()->withService(()->service.selectScene(IDS[n])));
             modeParts[i]=p;p.setOrientation(LinearLayout.VERTICAL);pad(p,3,7);
             modeIcons[i]=new Glyph(this,IDS[i],color(R.color.sw_muted));
             p.addView(modeIcons[i],lp(21,21));gap(p,5);
@@ -206,7 +220,7 @@ public final class MainActivity extends Activity {
             LinearLayout label=row();TextView name=tx(LAYERS[i],16,color(R.color.sw_on_surface),true);weight(label,name,WR);percents[i]=tx("0%",14,color(R.color.sw_secondary),true);label.addView(percents[i]);add(sheet,label);
             SeekBar s=new MaterialSlider(this,color(i%2==0?R.color.sw_primary:R.color.sw_secondary));s.setMax(100);s.setContentDescription("Громкость: "+LAYERS[i]);sliders[i]=s;
             final int n=i;s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&service!=null){text(percents[n],v+"%");service.setLevel(n,v/100f);}}
-                public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){refresh();}});
+                public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){if(service!=null&&(s.getProgress()==0||s.getProgress()==100))service.setLevel(n,s.getProgress()/100f);refresh();}});
             add(sheet,s);if(i<LAYERS.length-1)gap(sheet,2);
         }if(count==0)add(sheet,tx("В этой сборке нет звуковых записей.",14,color(R.color.sw_primary),false));add(body,sheet);
     }
@@ -237,8 +251,15 @@ public final class MainActivity extends Activity {
         if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<4;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
-        if(s!=null)for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null&&!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
-        if(balanceMixer!=null&&s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[s.waking?MixProfile.WAKE_MUSIC:MixProfile.SLEEP_MUSIC],s.waking);
+        for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
+            if(s==null){sliders[i].setEnabled(false);continue;}
+            if(!sliders[i].isPressed()){int p=Math.max(0,Math.min(100,Math.round(s.levels[i]*100)));if(sliders[i].getProgress()!=p)sliders[i].setProgress(p);text(percents[i],p+"%");}
+            sliders[i].setEnabled(true);
+        }
+        if(balanceMixer!=null){
+            if(s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[s.waking?MixProfile.WAKE_MUSIC:MixProfile.SLEEP_MUSIC],s.waking);
+            balanceMixer.setEditingEnabled(s!=null);
+        }
         long alarm=nextAlarm();text(alarmLabel,alarm>0?"Запланировано: "+alarmClock(alarm)+". Проверь системное разрешение перед сном.":"Нет предстоящего будильника");
         if(timerLabel!=null)text(timerLabel,timer);
         if(sessionStatus!=null){String st=timer.equals("Без таймера")?"":timer;if(alarm>0)st+=(st.isEmpty()?"":"  ·  ")+"План сигнала "+alarmClock(alarm);text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}

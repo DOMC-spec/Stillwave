@@ -87,10 +87,16 @@ final class BalanceMixerView extends LinearLayout {
                 if(fromUser)edit(horizontal?progress:axes.x(),horizontal?axes.y():progress);
             }
             @Override public void onStartTrackingTouch(SeekBar b){}
-            @Override public void onStopTrackingTouch(SeekBar b){}
+            @Override public void onStopTrackingTouch(SeekBar b){
+                int p=b.getProgress();if(p==0||p==100)edit(horizontal?p:axes.x(),horizontal?axes.y():p);
+            }
         });return s;
     }
 
+    void setEditingEnabled(boolean enabled){
+        if(!enabled&&pad.touchActive())pad.release();
+        pad.setEnabled(enabled);xSlider.setEnabled(enabled);ySlider.setEnabled(enabled);
+    }
     /** Read actual gains, including unnormalised detailed edits; do not trigger callbacks. */
     void showLevels(float white,float ocean,float melody,boolean forWake){
         wake=forWake;
