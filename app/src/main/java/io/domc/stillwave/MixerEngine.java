@@ -22,6 +22,7 @@ final class MixerEngine {
     private final MusicStream[] scores=new MusicStream[players.length];
     private final Handler main=new Handler(Looper.getMainLooper());
     private String scene="sleep";
+    private boolean deepSleep=true;
     private final boolean[] started=new boolean[players.length];
     final boolean[] available=new boolean[players.length];
     private final int[] ids=new int[players.length];
@@ -48,7 +49,11 @@ final class MixerEngine {
     private static boolean live(int i){return i==MixProfile.SLEEP_MUSIC||i==MixProfile.WAKE_MUSIC;}
     void scene(String id){
         scene=id;
-        for(MusicStream score:scores)if(score!=null)score.scene(id);
+        for(MusicStream score:scores)if(score!=null)score.scene(id,deepSleep);
+    }
+    void deepSleep(boolean enabled){
+        deepSleep=enabled;
+        if(scores[MixProfile.SLEEP_MUSIC]!=null)scores[MixProfile.SLEEP_MUSIC].scene(scene,enabled);
     }
     boolean hasAssets(){for(boolean b:available) if(b)return true;return false;}
     boolean audible(float[] levels){for(int i=0;i<levels.length;i++)if(available[i] && levels[i]>0)return true;return false;}
@@ -159,7 +164,7 @@ final class MixerEngine {
                 scores[i]=null;
                 if(started[i])failure.failed(MixProfile.KEYS[i]);
             }));
-            scores[i].scene(scene);
+            scores[i].scene(scene,deepSleep);
         }
         started[i]=v>0;
         if(scores[i]!=null)scores[i].gain(v);

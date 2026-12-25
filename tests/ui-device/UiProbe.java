@@ -14,10 +14,11 @@ import android.text.Layout;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.RadioButton;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** Isolated device, no app class imports. Only the mixer display preference is changed and restored. */
+/** Isolated fresh install, no app class imports. Restores both display and Sleep profile choices. */
 public final class UiProbe extends Instrumentation {
     private Activity activity;
     private Throwable failed;
@@ -75,6 +76,7 @@ public final class UiProbe extends Instrumentation {
                 bm.recycle();
                 for(int i=0;i<levels.length;i++)levels[i]=((SeekBar)find(activity.getWindow().getDecorView(),"Громкость: "+faders[i],false)).getProgress();
             });
+            checkSleepControl();
             try{
                 chooseMode("Баланс — двумерный регулятор");
                 idle(this::checkPad);
@@ -90,7 +92,7 @@ public final class UiProbe extends Instrumentation {
             idle(()->{
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
             });
-            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, 18 detailed ranges, 4 edge readouts and 4 precise ranges, system colors and M3 handle.\n");
+            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, Sleep profile selection without play, 18 detailed ranges, 4 edge readouts and 4 precise ranges, system colors and M3 handle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable cause){
             Bundle result=new Bundle();result.putString("stream","\nFAIL: "+cause+"\n");
@@ -111,6 +113,29 @@ public final class UiProbe extends Instrumentation {
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Playback service did not bind");
+    }
+    private RadioButton profile(String title){
+        View v=find(activity.getWindow().getDecorView(),"Профиль музыки сна: "+title,false);
+        require(v instanceof RadioButton,"Missing native profile control: "+title);return (RadioButton)v;
+    }
+    private void checkSleepControl(){
+        idle(()->tap("Сцена"));
+        idle(()->tap("Сцена: Сон"));boolean[] original={false};
+        idle(()->{
+            RadioButton a=profile("Классический"),b=profile("Глубокий");
+            require(a.isEnabled()&&b.isEnabled()&&a.isChecked()!=b.isChecked(),"No unique enabled choice");
+            original[0]=b.isChecked();
+            require((original[0]?a:b).performClick(),"Profile not clickable");
+        });
+        try{
+            idle(()->tap("Микшер"));
+            idle(()->{
+                require(profile("Глубокий").isChecked()!=original[0],"Mixer did not reflect scene choice");
+                require(button("Слушать").isEnabled(),"Selecting a profile should not start audio");
+            });
+        }finally{
+            idle(()->{profile(original[0]?"Глубокий":"Классический").performClick();tap("Сцена");tap("Сцена: Фокус");tap("Микшер");});
+        }
     }
     private void chooseMode(String name){
         idle(()->tap("Настройки"));clickInDialog(name);clickInDialog("Готово");
