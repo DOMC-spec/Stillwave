@@ -34,7 +34,46 @@ final class ReactiveViewProbe{
         SystemClock.time+=35;ok(draw(a)!=draw(b),"committed drag had no effect in the actual View");
         a.onDetachedFromWindow();b.onDetachedFromWindow();
     }
-    public static void main(String[] args){
+    static void dialogFocus(){
+        Meter m=new Meter();m.now=m.beat;PlaybackService.State s=new PlaybackService.State();
+        ImmersionView v=new ImmersionView(new Context());v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();
+        draw(v);long held=next(v);ok(v.posted.size()==1,"playing before dialog");
+        // Explicit suspension includes the gap before Android transfers focus to the dialog.
+        v.setCovered(true);int reads=m.reads,inv=v.invalidations;
+        ok(v.posted.isEmpty()&&draw(v)==held&&m.reads==reads,"queued draw before dialog gets window focus");
+        v.onWindowFocusChanged(false);v.setCovered(false);
+        ok(v.posted.isEmpty(),"dialog focus loss left the animation queued");
+        for(int i=0;i<5;i++){
+            SystemClock.time+=450;v.setPlayback(s);
+            ok(draw(v)==held&&m.reads==reads&&v.invalidations==inv&&v.posted.isEmpty(),"art advanced behind a dialog");
+        }
+        // Dismissed in background, then a late service disconnect/rebind and a paused transport.
+        v.setActive(false);v.onWindowFocusChanged(true);v.setPlayback(null);
+        s.playing=false;v.setPlayback(s);v.setActive(true);SystemClock.time+=30000;
+        ok(draw(v)==held&&v.posted.isEmpty()&&m.reads==reads,"dismiss/rebind restarted paused drawing");
+        s.playing=true;v.setPlayback(s);
+        ok(draw(v)==held&&v.posted.size()==1&&next(v)!=held,"visible playback must resume without catching up");
+        v.onWindowFocusChanged(false);
+        ok(v.posted.isEmpty(),"an unrelated overlay must cancel even without an explicit dialog gate");
+        v.onDetachedFromWindow();
+    }
+    static void sameSignalDifferentStyle(){
+        for(boolean print:new boolean[]{false,true})for(String id:new String[]{"focus","walk","sleep","relax","nature","dawn"}){
+            Meter m=new Meter();m.now=m.beat;PlaybackService.State s=new PlaybackService.State();
+            s.scene=id;s.waking="dawn".equals(id);
+            ImmersionView a=new ImmersionView(new Context()),b=new ImmersionView(new Context());
+            for(ImmersionView v:new ImmersionView[]{a,b}){
+                s.lofi=v==b;
+                v.setPrinted(print);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();draw(v);
+            }
+            long one=0,two=0;
+            for(int i=0;i<35;i++){SystemClock.time+=35;one=draw(a);two=draw(b);}
+            boolean active="walk".equals(id)||"focus".equals(id);
+            ok((one!=two)==active,id+" lo-fi geometry with identical envelope, print="+print);
+            a.onDetachedFromWindow();b.onDetachedFromWindow();
+        }
+    }
+    public static void main(String[] args){dialogFocus();sameSignalDifferentStyle();
         cancelDoesNotCommitDrag();
         Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
         s.levels[3]=.4f;v.setSignalSource(m);v.setPlayback(s);draw(v);ok(m.reads==0,"invisible sampled meter");
@@ -62,6 +101,6 @@ final class ReactiveViewProbe{
         v.onTouchEvent(xy(0,33,145,50));v.onTouchEvent(xy(1,33,146,50));ok(v.clicks==1,"tap must call accessible click");
         held=draw(v);ok(v.performClick()&&draw(v)!=held,"accessible recenter/ripple must also work");
         v.onDetachedFromWindow();reads=m.reads;draw(v);ok(m.reads==reads&&v.posted.isEmpty(),"detached meter read");
-        System.out.println("PASS: actual View/geometry with fake Android. No idle redraw/queue, reacquisition, exact freeze and bounded resume; reduced motion, synthetic pointer cancel/multitouch, tap/drag and accessible recenter.");
+        System.out.println("PASS: actual View/geometry with fake Android. Overlay, background and rebind freeze; same-envelope lo-fi differs in both styles. No idle redraw/queue, reacquisition, exact freeze and bounded resume; reduced motion, synthetic pointer cancel/multitouch, tap/drag and accessible recenter.");
     }
 }

@@ -85,7 +85,28 @@ final class ImmersionStylesTest {
             last=now;
         }
     }
-    public static void main(String[] args){
+    static void lofiRelief(){
+        float[] mix=new float[MixProfile.KEYS.length];java.util.Arrays.fill(mix,.62f);
+        for(String id:new String[]{"focus","walk"})for(boolean print:new boolean[]{false,true}){
+            double day=0;
+            for(boolean night:new boolean[]{false,true}){
+                ImmersionArt a=new ImmersionArt(MixProfile.KEYS),b=new ImmersionArt(MixProfile.KEYS);
+                for(ImmersionArt art:new ImmersionArt[]{a,b}){
+                    art.update(id,false,art==b,.8f,mix,false);art.printed(print);art.night(night);
+                }
+                for(int i=0;i<60;i++)for(ImmersionArt art:new ImmersionArt[]{a,b})
+                    art.advance(.033f,.5f,.64f,.28f,.8f);
+                double displacement=ReactiveArtTest.diff(ReactiveArtTest.plot(a,2),ReactiveArtTest.plot(b,2));
+                if(!night){day=displacement;ok(day>4,id+" lo-fi relief must be legible without color: "+day);}
+                else{
+                    ok(displacement<day*.55,id+" night lo-fi relief amplitude");
+                    for(int pixel:ImmersionArtTest.pixels(ImmersionArtTest.render(b,180,360,2)))
+                        for(int shift=0;shift<=16;shift+=8)ok(((pixel>>>shift)&255)<70,"lo-fi night channel too bright");
+                }
+            }
+        }
+    }
+    public static void main(String[] args){lofiRelief();
         attacks();release();printMotion();printNight();
         ImmersionArt a=ReactiveArtTest.art("focus");
         Ink silk=sample(a);
