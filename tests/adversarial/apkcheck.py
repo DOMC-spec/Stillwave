@@ -3,10 +3,10 @@ import numpy as np,zipfile,subprocess,re,hashlib,sys,json,os,tempfile
 apk=Path(sys.argv[1]);bt=os.getenv('STILLWAVE_BT',os.path.join(os.getenv('ANDROID_HOME','/tmp/stillwave-android/sdk'),'build-tools','35.0.0'))+'/'
 def run(*a,**kw):return subprocess.check_output(list(a),**kw)
 mani=run(bt+'aapt','dump','badging',apk).decode()
-expected_code=sys.argv[3] if len(sys.argv)>3 else '4'
-expected_name=sys.argv[4] if len(sys.argv)>4 else '1.3.0'
+expected_code=sys.argv[3] if len(sys.argv)>3 else '5'
+expected_name=sys.argv[4] if len(sys.argv)>4 else '1.4.0'
 assert f"name='io.domc.stillwave.beta' versionCode='{expected_code}' versionName='{expected_name}'" in mani
-perms=set(re.findall(r"^uses-permission: name='([^']+)'",mani,re.M));assert perms=={'android.permission.'+s for s in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','SCHEDULE_EXACT_ALARM','WAKE_LOCK']}
+perms=set(re.findall(r"^uses-permission: name='([^']+)'",mani,re.M));assert perms=={'android.permission.'+s for s in (['FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','SCHEDULE_EXACT_ALARM','WAKE_LOCK']+(['ACTIVITY_RECOGNITION'] if int(expected_code)>=5 else []))}
 assert "launchable-activity: name='io.domc.stillwave.MainActivity'" in mani
 tree=run(bt+'aapt','dump','xmltree',apk,'AndroidManifest.xml').decode()
 root=Path(sys.argv[2]) if len(sys.argv)>2 else Path(__file__).resolve().parents[2]
