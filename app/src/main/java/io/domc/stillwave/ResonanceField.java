@@ -53,7 +53,8 @@ final class ResonanceField {
         waveAge=Math.min(WAVE_END,waveAge+dt);
     }
     void wave(float x,float y){
-        if(width<=0||height<=0)return;
+        if(!geometryReady||!Float.isFinite(x)||!Float.isFinite(y))return;
+        x=bound(x,0,width);y=bound(y,0,height);
         waveAge=0;waveU=width>height?1-y/height:x/width;waveV=width>height?x/width:y/height;
     }
     private int tone(int argb,float dim){
@@ -66,6 +67,7 @@ final class ResonanceField {
     private final Body[] bodies=new Body[COUNT];
     private float width,height,insetLeft,insetTop,insetRight,insetBottom;
     private int held=-1;
+    private boolean geometryReady,heldDisturbed;
     private float contactX,contactY,pointerX,pointerY,heldPhi,heldX,heldY;
     private long lastMove;
     /** Transient spring offsets from the immutable, gently moving rest pose. All geometry
@@ -80,9 +82,13 @@ final class ResonanceField {
     void reset(){resetPhysics();waveAge=WAVE_END;}
     void resetPhysics(){held=-1;for(Body b:bodies)b.clear();}
     void snapReleased(){for(int i=0;i<COUNT;i++)if(i!=held)bodies[i].clear();}
-    void insets(float l,float t,float r,float b){
-        if(insetLeft==l&&insetTop==t&&insetRight==r&&insetBottom==b)return;
+    boolean insets(float l,float t,float r,float b){
+        if(!Float.isFinite(l)||!Float.isFinite(t)||!Float.isFinite(r)||!Float.isFinite(b))return false;
+        if(insetLeft==l&&insetTop==t&&insetRight==r&&insetBottom==b)return false;
         insetLeft=l;insetTop=t;insetRight=r;insetBottom=b;
+        // A captured contour has pixel dimensions suited to the old safe strip. Drop it
+        // and reject hits until the first draw in the new strip rather than clip it.
+        resetPhysics();geometryReady=false;return true;
     }
     boolean recovering(){for(int i=0;i<COUNT;i++)if(i!=held&&bodies[i].live())return true;return false;}
     /** A damped 2D and angular Hooke spring, substepped at <= 1/120 s. Starts with
@@ -105,7 +111,7 @@ final class ResonanceField {
     }
     /** Top-to-bottom in paint order. Crossing test uses the visible polygon, not an oversize circle. */
     int hit(float x,float y){
-        if(width<=0||height<=0||width<=insetLeft+insetRight||height<=insetTop+insetBottom)return -1;
+        if(!geometryReady||!Float.isFinite(x)||!Float.isFinite(y)||width<=insetLeft+insetRight||height<=insetTop+insetBottom)return -1;
         for(int i=COUNT-1;i>=0;i--){
             float dx=x-cx[i],dy=y-cy[i];
             // Include the antialiased edge by at most one device pixel.
@@ -124,7 +130,7 @@ final class ResonanceField {
     }
     boolean beginDrag(float x,float y,long now){
         endDrag(false,now,false);held=hit(x,y);if(held<0)return false;
-        int i=held;Body b=bodies[i];heldPhi=paintPhi[i];
+        int i=held;Body b=bodies[i];heldPhi=paintPhi[i];heldDisturbed=b.live();
         double c=Math.cos(heldPhi),s=Math.sin(heldPhi);
         // Capture the exact painted contour in its own local frame and the local contact.
         // Freeze morphing of this one silhouette until release, so a petal cannot slide
@@ -143,6 +149,7 @@ final class ResonanceField {
     private static float angleBetween(float a,float b){return (float)Math.atan2(Math.sin(a-b),Math.cos(a-b));}
     void dragTo(float x,float y,long now,boolean animate){
         if(held<0)return;
+        if(!Float.isFinite(x)||!Float.isFinite(y)){endDrag(false,now,false);return;}
         int i=held;Body b=bodies[i];float dx=x-pointerX,dy=y-pointerY;
         if(dx==0&&dy==0)return;
         float dt=bound((now-lastMove)*.001f,.008f,.12f),oldPhi=heldPhi;
@@ -189,11 +196,15 @@ final class ResonanceField {
             float f=(float)Math.exp(-Math.max(0,now-lastMove)*.018);
             b.vx*=f;b.vy*=f;b.angularVelocity*=f;
             b.turn=angleBetween(heldPhi,restPhi[held]);
+            // Releasing an already returning body with no new pointer movement must
+            // resume from this pose. In contrast an untouched static body needs no clock.
+            if(!heldDisturbed&&Math.abs(b.x)<.05f&&Math.abs(b.y)<.05f&&Math.abs(b.turn)<.0005f
+                    &&Math.abs(b.vx)<.05f&&Math.abs(b.vy)<.05f&&Math.abs(b.angularVelocity)<.005f)b.clear();
         }
         held=-1;
     }
     void draw(ImmersionArt.Ink ink,float w,float h){
-        if(w<=0||h<=0)return;
+        if(w<=0||h<=0){geometryReady=false;return;}
         int bg=tone(paper,.24f);ink.sky(w,h,bg,bg,bg);
         boolean wide=w>h;
         if(width!=w||height!=h)resetPhysics();
@@ -247,6 +258,7 @@ final class ResonanceField {
                 float rx=(float)(a*baseC-baseY*baseS),ry=(float)(a*baseS+baseY*baseC);
                 restL=Math.min(restL,rx);restR=Math.max(restR,rx);restT=Math.min(restT,ry);restB=Math.max(restB,ry);
                 float blend=held==i?1:b.blend;
+                if(held==i&&!heldDisturbed&&(Math.abs(b.localX[j]-a)>.05||Math.abs(b.localY[j]-baseY)>.05))heldDisturbed=true;
                 a+=(b.localX[j]-a)*blend;
                 double yy=baseY;
                 yy+=(b.localY[j]-yy)*blend;
@@ -271,5 +283,6 @@ final class ResonanceField {
             int stroke=(tone(inks[3],.24f)&0xffffff)|(Math.round(150*(1-q))<<24);
             ink.stroke(stroke,Math.max(1,unit));
         }
+        geometryReady=true;
     }
 }

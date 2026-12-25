@@ -70,7 +70,13 @@ final class ImmersionView extends View {
     void resonancePalette(int bg,int violet,int rose,int peach,int mid,int deep,int mauve){
         field.palette(bg,violet,rose,peach,mid,deep,mauve);if(isResonance())invalidate();
     }
-    void resonanceInsets(int l,int t,int r,int b){field.insets(l,t,r,b);if(isResonance())invalidate();}
+    void resonanceInsets(int l,int t,int r,int b){
+        if(field.insets(l,t,r,b)&&isResonance()){
+            cancelGesture();springClock.update(0,false,false,false,false);
+            if(!motion.running())stopQueue();
+            invalidate();
+        }
+    }
     void resetFigures(){
         cancelGesture();field.reset();springClock.update(0,false,false,false,false);
         if(isResonance())invalidate();
@@ -155,19 +161,24 @@ final class ImmersionView extends View {
         }
         if(action==MotionEvent.ACTION_DOWN){
             if(pointer>=0)cancelGesture();
-            pointer=e.getPointerId(0);downX=e.getX(0);downY=e.getY(0);downAt=e.getEventTime();dragged=false;
+            downX=e.getX(0);downY=e.getY(0);
+            if(!Float.isFinite(downX)||!Float.isFinite(downY)){cancelGesture();invalidate();return true;}
+            pointer=e.getPointerId(0);downAt=e.getEventTime();dragged=false;
             grabbed=field.beginDrag(downX,downY,downAt);
+            if(grabbed)invalidate();
             if(grabbed||downAt-firstTap>ViewConfiguration.getDoubleTapTimeout())firstTap=-1;
             return true;
         }
         if(pointer<0)return false;
         int idx=e.findPointerIndex(pointer);if(idx<0){cancelGesture();invalidate();return true;}
         if(action!=MotionEvent.ACTION_MOVE&&action!=MotionEvent.ACTION_UP)return true;
-        float x=e.getX(idx),y=e.getY(idx),dx=x-downX,dy=y-downY;
+        float x=e.getX(idx),y=e.getY(idx);
+        if(!Float.isFinite(x)||!Float.isFinite(y)){cancelGesture();invalidate();return true;}
+        float dx=x-downX,dy=y-downY;
         dragged|=dx*dx+dy*dy>slop*slop;
         if(dragged){firstTap=-1;if(grabbed){field.dragTo(x,y,e.getEventTime(),ValueAnimator.areAnimatorsEnabled());invalidate();}}
         if(action==MotionEvent.ACTION_UP){
-            field.endDrag(dragged,e.getEventTime(),ValueAnimator.areAnimatorsEnabled());pointer=-1;
+            field.endDrag(grabbed,e.getEventTime(),ValueAnimator.areAnimatorsEnabled());pointer=-1;
             if(grabbed)invalidate();
             boolean tap=!grabbed&&!dragged&&field.hit(x,y)<0&&e.getEventTime()-downAt<ViewConfiguration.getLongPressTimeout();
             grabbed=dragged=false;

@@ -58,8 +58,34 @@ final class ResonanceTest {
             sameContour(base,ink.forms[0],0,"exact rest after regrab");
         }
     }
+    static void safetyOnBadInputAndInsets(){
+        ResonanceField r=new ResonanceField();Ink ink=new Ink();r.draw(ink,540,960);
+        Path2D.Float initial=ink.forms[0];float[] c=center(initial);
+        check(!r.beginDrag(Float.NaN,c[1],0),"nonfinite down rejected");
+        for(float invalid:new float[]{Float.NaN,Float.POSITIVE_INFINITY,Float.NEGATIVE_INFINITY}){
+            check(r.beginDrag(c[0],c[1],0),"valid grab");
+            r.dragTo(240,480,20,true);r.draw(ink,540,960);
+            r.dragTo(invalid,480,30,true);r.endDrag(true,30,true);r.draw(ink,540,960);
+            check(!r.recovering(),"invalid event must not leave recovery running");
+            sameContour(initial,ink.forms[0],0,"invalid coordinate cancels exact pose");
+        }
+        for(boolean released:new boolean[]{false,true}){
+            r.insets(0,0,0,0);r.draw(ink,540,960);c=center(ink.forms[0]);
+            check(r.beginDrag(c[0],c[1],0),"drag before safe region shrinks");
+            r.dragTo(240,480,20,true);r.draw(ink,540,960);
+            if(released){r.endDrag(true,20,true);r.stepPhysics(.016f);r.draw(ink,540,960);}
+            Path2D.Float held=ink.forms[0];
+            r.insets(0,0,0,0);r.draw(ink,540,960);sameContour(held,ink.forms[0],0,"identical insets preserve pose");
+            r.insets(0,440,0,440);
+            check(!r.recovering()&&r.hit(240,480)==-1,"changed insets clear recovery and stale hit geometry");
+            r.dragTo(300,535,32,true);r.endDrag(true,35,true);r.draw(ink,540,960);
+            check(!r.recovering(),"old pointer cannot release into new viewport");
+            for(int i=0;i<11;i++){Rectangle2D bounds=ink.box(i);
+                check(bounds.getMinY()>=439.99&&bounds.getMaxY()<=520.01,"narrow safe strip must contain full body");}
+        }
+    }
     public static void main(String[] args) throws Exception {
-        oppositeTorqueAndRegrab();
+        oppositeTorqueAndRegrab();safetyOnBadInputAndInsets();
         check(ImmersionStyle.saved(null,null)==ImmersionStyle.RESONANCE&&ImmersionStyle.saved(null,false)==ImmersionStyle.CLOTH&&ImmersionStyle.saved(null,true)==ImmersionStyle.PRINT,"unset vs explicitly stored legacy preference");
         check(ImmersionStyle.saved("resonance",true)==ImmersionStyle.RESONANCE&&ImmersionStyle.saved("print",false)==ImmersionStyle.PRINT&&ImmersionStyle.saved("cloth",true)==ImmersionStyle.CLOTH,"new style overrides legacy");
 

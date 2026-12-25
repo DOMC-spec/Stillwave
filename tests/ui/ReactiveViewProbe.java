@@ -129,7 +129,44 @@ final class ReactiveViewProbe{
         ok(draw(v)==still&&v.posted.isEmpty(),"silence between frames created a phantom wave");
         v.onDetachedFromWindow();
     }
-    public static void main(String[] args){resonanceSilentTap();resonanceGesture();dialogFocus();sameSignalDifferentStyle();
+    static void resonanceBadInputAndInsets(){
+        ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
+        v.w=540;v.h=960;v.setStyle(ImmersionStyle.RESONANCE);s.playing=false;v.setPlayback(s);v.onAttachedToWindow();
+        long base=draw(v);
+        v.onTouchEvent(xy(0,7,168,247));v.onTouchEvent(xy(2,7,250,480));ok(draw(v)!=base,"valid drag before malformed input");
+        v.onTouchEvent(xy(2,7,Float.NaN,480));v.onTouchEvent(xy(1,7,250,480));
+        ok(draw(v)==base&&v.posted.isEmpty()&&v.clicks==0,"NaN move cancels captured gesture");
+        v.onTouchEvent(xy(0,7,Float.POSITIVE_INFINITY,247));v.onTouchEvent(xy(1,7,30,850));
+        ok(draw(v)==base&&v.posted.isEmpty()&&v.clicks==0,"infinite down cannot turn into background tap");
+        for(boolean released:new boolean[]{false,true}){
+            v.resonanceInsets(0,0,0,0);base=draw(v);
+            v.onTouchEvent(xy(0,7,168,247));v.onTouchEvent(xy(2,7,250,480));long moved=draw(v);
+            if(released){v.onTouchEvent(xy(1,7,250,480));moved=draw(v);ok(v.posted.size()==1,"spring armed");}
+            int inv=v.invalidations;v.resonanceInsets(0,0,0,0);
+            ok(v.invalidations==inv&&draw(v)==moved,"identical insets don't cancel or redraw gesture");
+            v.resonanceInsets(0,440,0,440);ok(v.posted.isEmpty(),"changed insets disarm spring frame");
+            long newBase=draw(v);v.onTouchEvent(xy(2,7,300,480));v.onTouchEvent(xy(1,7,300,480));
+            ok(draw(v)==newBase&&v.posted.isEmpty()&&v.clicks==0,"stale pointer is ignored after changing insets");
+        }
+        v.onDetachedFromWindow();
+    }
+    static void resonanceRegrabWithoutDrag(){
+        ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
+        v.w=540;v.h=960;v.setStyle(ImmersionStyle.RESONANCE);s.playing=false;v.setPlayback(s);v.onAttachedToWindow();
+        long base=draw(v),now;
+        v.onTouchEvent(xy(0,7,168,247));SystemClock.time+=80;v.onTouchEvent(xy(2,7,200,565));draw(v);
+        SystemClock.time+=300;v.onTouchEvent(xy(1,7,200,565));draw(v);long moving=next(v);
+        ok(moving!=base&&!v.posted.isEmpty(),"first spring active");
+        v.onTouchEvent(xy(0,8,200,565));draw(v);ok(v.posted.isEmpty(),"regrab freezes moving body");
+        SystemClock.time+=150;v.onTouchEvent(xy(1,8,200,565));
+        now=draw(v);ok(now!=base&&v.posted.size()==1,"regrab then stationary lift resumes spring rather than snapping");
+        int i=0;while(!v.posted.isEmpty()&&i++<86)now=next(v);
+        ok(now==base&&v.posted.isEmpty(),"second release settles");
+        v.onTouchEvent(xy(0,9,168,247));v.onTouchEvent(xy(1,9,168,247));
+        ok(draw(v)==base&&v.posted.isEmpty(),"ordinary resting body tap does not arm invisible spring");
+        v.onDetachedFromWindow();
+    }
+    public static void main(String[] args){resonanceRegrabWithoutDrag();resonanceBadInputAndInsets();resonanceSilentTap();resonanceGesture();dialogFocus();sameSignalDifferentStyle();
         cancelDoesNotCommitDrag();
         Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
         s.levels[3]=.4f;v.setSignalSource(m);v.setPlayback(s);draw(v);ok(m.reads==0,"invisible sampled meter");
