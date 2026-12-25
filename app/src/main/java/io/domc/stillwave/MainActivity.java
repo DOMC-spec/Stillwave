@@ -43,10 +43,8 @@ public final class MainActivity extends Activity {
     private final Part[] modeParts=new Part[IDS.length];private final TextView[] modeLabels=new TextView[IDS.length];private final Glyph[] modeIcons=new Glyph[IDS.length];
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
     private final MixerSections sections=new MixerSections();
-    private final LinearLayout[] sectionCards=new LinearLayout[MixerSections.NAMES.length],sectionBodies=new LinearLayout[MixerSections.NAMES.length],layerRows=new LinearLayout[LAYERS.length];
-    private final Part[] sectionButtons=new Part[MixerSections.NAMES.length];
-    private final TextView[] sectionCounts=new TextView[MixerSections.NAMES.length];
-    private final Glyph[] sectionArrows=new Glyph[MixerSections.NAMES.length];
+    private final SectionCard[] sectionCards=new SectionCard[MixerSections.NAMES.length];
+    private final LinearLayout[] layerRows=new LinearLayout[LAYERS.length];
     private final boolean[] trackingLayer=new boolean[LAYERS.length];
     private TextView scopeSummary;
     private int appliedPalette;
@@ -58,8 +56,8 @@ public final class MainActivity extends Activity {
     private MaterialSlider rhythmSlider,manualSlider;
     private Switch lofiSwitch,stepSwitch;
     private String displayedActivityScene;
-    private boolean stepHardware,pendingStepPermission,applyStepGrant;
-    private long stepRequestRevision;
+    private boolean stepHardware;
+    private final StepOptIn optIn=new StepOptIn();
     private PlaybackService renderedService;
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
@@ -88,7 +86,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
-        if(state!=null){pendingStepPermission=state.getBoolean("stepPrompt");applyStepGrant=state.getBoolean("applyStepGrant");stepRequestRevision=state.getLong("stepRevision");
+        if(state!=null){optIn.pending=state.getBoolean("stepPrompt");optIn.granted=state.getBoolean("applyStepGrant");optIn.revision=state.getLong("stepRevision");
             sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -109,7 +107,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("stepPrompt",pendingStepPermission);out.putBoolean("applyStepGrant",applyStepGrant);out.putLong("stepRevision",stepRequestRevision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
@@ -164,7 +162,8 @@ public final class MainActivity extends Activity {
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         sleepPanel=null;sleepChoices=null;deepChoice=classicChoice=null;
-        activityPanel=walkPanel=null;displayedActivityScene=null;
+        activityPanel=walkPanel=null;activityTitle=rhythmLabel=manualLabel=cadenceNote=musicHint=null;
+        rhythmSlider=manualSlider=null;lofiSwitch=stepSwitch=null;displayedActivityScene=null;
         scopeSummary=null;Arrays.fill(trackingLayer,false);Arrays.fill(layerRows,null);Arrays.fill(sectionCards,null);
         selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
         scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
@@ -322,7 +321,7 @@ public final class MainActivity extends Activity {
         add(card,rhythmSlider);listenActivity(rhythmSlider,false);
         lofiSwitch=styledSwitch("Lo-fi вместо минимал-техно");lofiSwitch.setText("Lo-fi вместо минимал-техно");add(card,lofiSwitch);
         lofiSwitch.setOnCheckedChangeListener((btn,on)->{
-            if(syncing||service==null)return;PlaybackService.State state=service.snapshot();
+            if(syncing||btn!=lofiSwitch||service==null)return;PlaybackService.State state=service.snapshot();
             if(rhythmic(state)&&state.scene.equals(displayedActivityScene))service.setLofi(on);
             refresh();
         });
@@ -333,13 +332,14 @@ public final class MainActivity extends Activity {
         stepSwitch=styledSwitch("Подстраивать темп под шаг");stepSwitch.setText("Подстраивать темп под шаг");add(walkPanel,stepSwitch);
         cadenceNote=tx("",13,color(R.color.sw_muted),false);add(walkPanel,cadenceNote);
         stepSwitch.setOnCheckedChangeListener((btn,on)->{
-            if(syncing||pendingStepPermission||service==null)return;
-            PlaybackService.State state=service.snapshot();if(!walk(state)||!"walk".equals(displayedActivityScene)){refresh();return;}
-            if(!on)service.setWalkSync(false);
-            else if(hasStepPermission())service.setWalkSync(true);
-            else if(stepHardware){
-                pendingStepPermission=true;stepRequestRevision=state.mixRevision;
-                requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},STEP_REQUEST);
+            if(syncing||btn!=stepSwitch||service==null)return;
+            PlaybackService.State state=service.snapshot();
+            switch(optIn.choose(on,walk(state)&&"walk".equals(displayedActivityScene),
+                    stepHardware||state.stepAvailable,hasStepPermission(),state.mixRevision)){
+                case DISABLE:service.setWalkSync(false);break;
+                case ENABLE:service.setWalkSync(true);break;
+                case REQUEST:requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},STEP_REQUEST);break;
+                default:break;
             }
             refresh();
         });
@@ -347,10 +347,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
         super.onRequestPermissionsResult(code,names,results);
-        if(code!=STEP_REQUEST||!pendingStepPermission)return;
-        pendingStepPermission=false;
-        applyStepGrant=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
-        if(!applyStepGrant)toast("Без доступа к шагам остаётся ручной темп.");
+        if(code!=STEP_REQUEST)return;
+        boolean granted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
+        if(!optIn.result(granted))return;
+        if(!granted)toast("Без доступа к шагам остаётся ручной темп.");
         refresh();
     }
     private void listenActivity(MaterialSlider slider,boolean manual){
@@ -359,7 +359,7 @@ public final class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){dragging=true;source=service;revision=service==null?-1:service.snapshot().mixRevision;}
             public void onStopTrackingTouch(SeekBar bar){dragging=false;source=null;refresh();}
             public void onProgressChanged(SeekBar bar,int progress,boolean user){
-                if(!user||syncing||service==null)return;
+                if(!user||syncing||service==null||bar!=(manual?manualSlider:rhythmSlider)||!bar.isShown())return;
                 PlaybackService.State state=service.snapshot();
                 if(!rhythmic(state)||!state.scene.equals(displayedActivityScene)||(manual&&!walk(state))||
                     (dragging&&(source!=service||revision!=state.mixRevision)))return;
@@ -385,12 +385,12 @@ public final class MainActivity extends Activity {
         if(!range.equals(rhythmSlider.getContentDescription()))rhythmSlider.setContentDescription(range);
         lofiSwitch.setChecked(s.lofi);walkPanel.setVisibility(walkingScene?View.VISIBLE:View.GONE);
         boolean silent=s.levels[MixProfile.SLEEP_MUSIC]<=0;musicHint.setVisibility(silent?View.VISIBLE:View.GONE);
-        if(silent)text(musicHint,"Музыкальный слой выключен. Подними «Музыка сцены · генератор» в микшере, чтобы услышать ритм.");
+        if(silent)text(musicHint,"Музыкальный слой выключен. В микшере открой все слои → «Генераторы музыки» и прибавь «Музыка сцены».");
         if(walkingScene){
-            text(manualLabel,manualText(manualSlider.getProgress()));stepSwitch.setChecked(s.walkSync||pendingStepPermission);
-            stepSwitch.setEnabled(!pendingStepPermission&&(s.walkSync||s.stepAvailable||stepHardware));
+            text(manualLabel,manualText(manualSlider.getProgress()));stepSwitch.setChecked(s.walkSync||optIn.pending);
+            stepSwitch.setEnabled(!optIn.pending&&(s.walkSync||s.stepAvailable||stepHardware));
             int current=Math.round(s.effectiveBpm);
-            String note=pendingStepPermission?"Ожидаем разрешения Android…":
+            String note=optIn.pending?"Ожидаем разрешения Android…":
                     !stepHardware&&!s.stepAvailable?"Датчик шагов не найден. Используется ручной темп.":
                     !s.walkSync?"Ручной темп. Можно разрешить датчик шага без геолокации.":
                     !s.stepAvailable?"Датчик недоступен. Используется ручной темп.":
@@ -443,25 +443,35 @@ public final class MainActivity extends Activity {
         });
         add(body,balanceMixer);
     }
+    private final class SectionCard {
+        final String title;final LinearLayout outer=col(),contents=col();
+        final Part header;final Glyph arrow;final TextView count;
+        SectionCard(int group){
+            title=MixerSections.NAMES[group];gap(outer,6);
+            LinearLayout card=col();card.setBackground(shape(color(R.color.sw_surface),18));add(outer,card);
+            header=new Part(color(R.color.sw_surface),18,()->{sections.toggle(group);refresh();});
+            header.setGravity(Gravity.CENTER_VERTICAL);pad(header,15,10);LinearLayout words=col();
+            add(words,tx(title,17,color(R.color.sw_on_surface),true));gap(words,3);
+            count=tx("",13,color(R.color.sw_muted),false);add(words,count);weight(header,words,WR);
+            arrow=new Glyph(MainActivity.this,"arrow",color(R.color.sw_secondary));header.addView(arrow,lp(20,20));
+            asButton(header,title);add(card,header);pad(contents,14,4);add(card,contents);
+        }
+        void show(boolean any,boolean expanded,boolean connected,int active,int total){
+            outer.setVisibility(any?View.VISIBLE:View.GONE);contents.setVisibility(expanded?View.VISIBLE:View.GONE);
+            arrow.setRotation(expanded?90:0);
+            String summary=connected?"Включено: "+active+" из "+total:"Подключение…";text(count,summary);
+            String desc=title+". "+summary+". "+(expanded?"Свернуть":"Раскрыть");
+            if(!desc.contentEquals(header.getContentDescription()))header.setContentDescription(desc);
+        }
+    }
     private void addMixerSliders(){
         LinearLayout scope=box(color(R.color.sw_selected_surface),19);
         Switch only=styledSwitch("Только включённые");only.setText("Только включённые");only.setChecked(sections.activeOnly);
         only.setOnCheckedChangeListener((button,checked)->{sections.activeOnly=checked;refresh();});
         add(scope,only);scopeSummary=tx("",13,color(R.color.sw_muted),false);add(scope,scopeSummary);add(body,scope);
-        for(int g=0;g<sectionCards.length;g++){
-            final int group=g;
-            LinearLayout block=col();sectionCards[g]=block;gap(block,6);
-            LinearLayout card=col();card.setBackground(shape(color(R.color.sw_surface),18));add(block,card);
-            Part header=new Part(color(R.color.sw_surface),18,()->{sections.toggle(group);refresh();});
-            header.setGravity(Gravity.CENTER_VERTICAL);pad(header,15,10);LinearLayout words=col();
-            add(words,tx(MixerSections.NAMES[g],17,color(R.color.sw_on_surface),true));gap(words,3);
-            sectionCounts[g]=tx("",13,color(R.color.sw_muted),false);add(words,sectionCounts[g]);weight(header,words,WR);
-            sectionArrows[g]=new Glyph(this,"arrow",color(R.color.sw_secondary));header.addView(sectionArrows[g],lp(20,20));
-            asButton(header,MixerSections.NAMES[g]);sectionButtons[g]=header;add(card,header);
-            LinearLayout contents=col();pad(contents,14,4);sectionBodies[g]=contents;add(card,contents);add(body,block);
-        }
+        for(int g=0;g<sectionCards.length;g++){sectionCards[g]=new SectionCard(g);add(body,sectionCards[g].outer);}
         for(int i=0;i<LAYERS.length;i++){
-            int group=MixerSections.group(LAYERS[i]);LinearLayout sheet=col();layerRows[i]=sheet;add(sectionBodies[group],sheet);
+            int group=MixerSections.group(LAYERS[i]);LinearLayout sheet=col();layerRows[i]=sheet;add(sectionCards[group].contents,sheet);
             String raw=MixProfile.recordingKey(LAYERS[i]);
             available[i]=raw==null||getResources().getIdentifier(raw,"raw",getPackageName())!=0;
             String title=LayerLabels.title(LAYERS[i]);
@@ -494,12 +504,7 @@ public final class MainActivity extends Activity {
                 layerRows[i].setVisibility(show?View.VISIBLE:View.GONE);
             }
             allActive+=active;boolean expanded=sections.expanded(g);
-            sectionCards[g].setVisibility(anyShown?View.VISIBLE:View.GONE);
-            sectionBodies[g].setVisibility(expanded?View.VISIBLE:View.GONE);sectionArrows[g].setRotation(expanded?90:0);
-            String count=s==null?"Подключение…":"Включено: "+active+" из "+total;
-            text(sectionCounts[g],count);
-            String desc=MixerSections.NAMES[g]+". "+count+". "+(expanded?"Свернуть":"Раскрыть");
-            if(!desc.contentEquals(sectionButtons[g].getContentDescription()))sectionButtons[g].setContentDescription(desc);
+            sectionCards[g].show(anyShown,expanded,s!=null,active,total);
         }
         text(scopeSummary,s==null?"Подключение…":sections.activeOnly&&allActive==0?
                 "Все слои выключены. Сними фильтр, чтобы добавить звук.":"Включено слоёв: "+allActive+" из "+LAYERS.length);
@@ -525,11 +530,8 @@ public final class MainActivity extends Activity {
     private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     private void refresh(){
         PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
-        if(applyStepGrant&&s!=null){
-            applyStepGrant=false;
-            if(walk(s)&&s.mixRevision==stepRequestRevision&&hasStepPermission()){
-                service.setWalkSync(true);s=service.snapshot();
-            }
+        if(s!=null&&optIn.granted&&optIn.consume(walk(s),s.mixRevision,hasStepPermission())){
+            service.setWalkSync(true);s=service.snapshot();
         }
         refreshActivityProfile(s);refreshSleepProfile(s);
         if(immersion!=null){
