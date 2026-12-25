@@ -1,0 +1,29 @@
+Звуки Stillwave
+
+Четыре полевые записи и два студийных шума. Все шесть исходников опубликованы по CC0 (общественное достояние): https://creativecommons.org/publicdomain/zero/1.0/
+
+Дождь • rain.ogg
+Ylmir — Rain (loopable), вторая запись набора. Дождь у окна; копия Terrarium.
+https://opengameart.org/content/rain-loopable
+
+Океан • ocean.ogg
+Joseph Sardin — Sea Waves, № 0698. Прибой на атлантическом побережье Франции между Сулак-сюр-Мер и Лакано.
+https://bigsoundbank.com/sea-waves-s0698.html
+
+Лес • forest.ogg
+kvgarlic (Kevin Boucher) — WoodThrushinMorningShawneeForestMay272012.wav. Утренние птицы в лесу штата Иллинойс. Монтаж для Blanket: Porrumentzio.
+https://freesound.org/people/kvgarlic/sounds/156826/
+
+Ветер • wind.ogg
+Félix Blume — Wind blowing in a field in Texas, USA. Монтаж для Blanket: Porrumentzio.
+https://freesound.org/people/felix.blume/sounds/217506/
+
+Белый шум • white_noise.ogg
+Joseph Sardin — White Noise, № 1037. Студийный образец белого шума.
+https://bigsoundbank.com/white-noise-s1037.html
+
+Коричневый шум • brown_noise.ogg
+George Dyer (georgedyer) — 01 Brown Noise.mp3. Монтаж для Noisekun: Mateus Felipe.
+https://freesound.org/people/georgedyer/sounds/171552/
+
+Для Stillwave из этих материалов взяты фрагменты: подобрана громкость, сделан плавный переход между концом и началом, сохранено в Ogg Vorbis. Приложение воспроизводит локальные файлы, не загружая аудио из сети.
