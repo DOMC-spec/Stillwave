@@ -4,24 +4,24 @@
 
 **Версия 1.6.2 — Stillwave Beta, девятая тестовая сборка.** Android 8 (API 26) и новее. Интерфейс на русском языке.
 
-**[Скачать APK 1.6.1 Beta](https://github.com/DOMC-spec/Stillwave/releases/download/v1.6.1-beta/Stillwave-1.6.1-beta.apk)** · [Страница релиза](https://github.com/DOMC-spec/Stillwave/releases/tag/v1.6.1-beta)
+**[Скачать APK 1.6.2 Beta](https://github.com/DOMC-spec/Stillwave/releases/download/v1.6.2-beta/Stillwave-1.6.2-beta.apk)** · [Страница релиза](https://github.com/DOMC-spec/Stillwave/releases/tag/v1.6.2-beta)
 
 ## Скриншоты
 
-Реальный интерфейс Stillwave 1.6.1 Beta. Снимки получены из проверенного APK на чистом эмуляторе Android 16 (API 36, конфигурация Pixel 8, 1080×2400). Не макеты и не снимки с физического Pixel.
+Реальный интерфейс Stillwave 1.6.2 Beta. Снимки получены из проверенного APK на чистом эмуляторе Android 16 (API 36, конфигурация Pixel 8, 1080×2400). Не макеты и не снимки с физического Pixel.
 
 <table>
   <tr>
-    <td align="center"><b>Сцена</b><br><img src="docs/screenshots/1.6.1/scene.png" width="270" alt="Главный экран Stillwave: сцена Фокус и пять звуковых сцен"></td>
-    <td align="center"><b>Микшер</b><br><img src="docs/screenshots/1.6.1/mixer.png" width="270" alt="Подробный микшер с уровнями звука и фильтром активных слоёв"></td>
+    <td align="center"><b>Сцена</b><br><img src="docs/screenshots/1.6.2/scene.png" width="270" alt="Главный экран Stillwave: сцена Фокус и пять звуковых сцен"></td>
+    <td align="center"><b>Резонанс</b><br><img src="docs/screenshots/1.6.2/resonance.png" width="270" alt="Полноэкранный Резонанс с одиннадцатью интерактивными фигурами"></td>
   </tr>
   <tr>
-    <td align="center"><b>Таймеры</b><br><img src="docs/screenshots/1.6.1/timers.png" width="270" alt="Экран таймеров, сценарии, таймер сна и Pomodoro"></td>
-    <td align="center"><b>Резонанс</b><br><img src="docs/screenshots/1.6.1/resonance.png" width="270" alt="Полноэкранный Резонанс с одиннадцатью интерактивными фигурами"></td>
+    <td align="center"><b>Таймеры</b><br><img src="docs/screenshots/1.6.2/timers.png" width="270" alt="Экран таймеров, сценарии, таймер сна и Pomodoro"></td>
+    <td align="center"><b>Микшер</b><br><img src="docs/screenshots/1.6.2/mixer.png" width="270" alt="Подробный микшер с уровнями звука и фильтром активных слоёв"></td>
   </tr>
 </table>
 
-Фигуры «Резонанса» реагируют на звук; потяни их за край и отпусти — они упруго вернутся на место.
+В 1.6.2 фигуры «Резонанса» стали заметно крупнее. Они реагируют на звук; потяни их за край и отпусти — они упруго вернутся на место.
 
 ## Возможности
 
@@ -38,7 +38,7 @@
 
 ## Установка APK
 
-1. Скачай подписанный [Stillwave-1.6.1-beta.apk](https://github.com/DOMC-spec/Stillwave/releases/download/v1.6.1-beta/Stillwave-1.6.1-beta.apk) со страницы релиза.
+1. Скачай подписанный [Stillwave-1.6.2-beta.apk](https://github.com/DOMC-spec/Stillwave/releases/download/v1.6.2-beta/Stillwave-1.6.2-beta.apk) со страницы релиза.
 2. Открой файл на Android через приложение «Файлы». Если система спросит, разреши установку APK этому приложению.
 3. Открой **Stillwave Beta**. На экране «Сцена» выбери готовый микс и нажми «Слушать».
 
