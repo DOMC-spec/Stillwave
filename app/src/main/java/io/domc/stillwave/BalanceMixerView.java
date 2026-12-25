@@ -226,9 +226,9 @@ final class BalanceMixerView extends LinearLayout {
                 case KeyEvent.KEYCODE_DPAD_DOWN:dy=-5;break;
                 default:return super.onKeyDown(code,e);
             }
-            int nextX=axes.x()+dx,nextY=axes.y()+dy;
+            int nextX=Math.max(0,Math.min(100,axes.x()+dx)),nextY=Math.max(0,Math.min(100,axes.y()+dy));
             // Do not trap D-pad-only users at the edge of the field.
-            if(nextX<0||nextX>100||nextY<0||nextY>100)return super.onKeyDown(code,e);
+            if(nextX==axes.x()&&nextY==axes.y())return super.onKeyDown(code,e);
             edit(nextX,nextY);return true;
         }
     }
