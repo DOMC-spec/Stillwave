@@ -16,13 +16,15 @@ final class WaveArt extends View {
         {0xff403445,0xff704a56,0xffffbca1,0xffab7b85,0xff5d4b68,0xff332d42},
         {0xff30394c,0xff586c83,0xffffd6af,0xff8699ab,0xff505d70,0xff2e3948},
         {0xff2a2941,0xff484561,0xffe6d9fc,0xff776a94,0xff544b6d,0xff302e46},
-        {0xff253e42,0xff547676,0xfff1d6a5,0xff83a19a,0xff496a68,0xff2c4645}
+        {0xff253e42,0xff547676,0xfff1d6a5,0xff83a19a,0xff496a68,0xff2c4645},
+        {0xff423829,0xff867046,0xffffda8d,0xffb2a57a,0xff787256,0xff4a4b41}
     };
+    private static final int[] SUN_X={290,270,304,258,233},SUN_Y={66,63,58,65,56};
     private final int[][] colors;
     WaveArt(Context c){
         super(c);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         if(android.os.Build.VERSION.SDK_INT<31){colors=PALETTES;return;}
-        // Keep the four printed landscapes distinct while picking up Android's wallpaper palette.
+        // Keep the printed landscapes distinct while picking up Android's wallpaper palette.
         int[] accents={c.getColor(R.color.sw_selected_surface),c.getColor(R.color.sw_selected_surface),
             c.getColor(R.color.sw_primary),c.getColor(R.color.sw_secondary),
             c.getColor(R.color.sw_surface_high),c.getColor(R.color.sw_background)};
@@ -31,6 +33,7 @@ final class WaveArt extends View {
             colors[i][k]=mix(PALETTES[i][k],accents[k],k==2?.82f:.53f);
     }
     void update(int i,boolean play){
+        if(i<0||i>=colors.length)i=0;
         boolean animate=play && Settings.Global.getFloat(getContext().getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0;
         if(index!=i||running!=animate){index=i;running=animate;motion=android.os.SystemClock.uptimeMillis();invalidate();}
     }
@@ -45,7 +48,7 @@ final class WaveArt extends View {
         c.save();c.scale(w/400f,h/150f);
         int[] a=colors[index]; double t=running?Math.sin((android.os.SystemClock.uptimeMillis()-motion)*0.00015)*0.32:0;
         p.setShader(new LinearGradient(0,0,350,145,a[0],a[1],Shader.TileMode.CLAMP));color(-1);c.drawRect(0,0,400,150,p);p.setShader(null);
-        float sx=new float[]{290,270,304,258}[index], sy=new float[]{66,63,58,65}[index];
+        float sx=SUN_X[index], sy=SUN_Y[index];
         color(0x33fff3dd);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.65f);c.drawCircle(sx,sy,45,p);c.drawCircle(sx,sy,56,p);
         color(a[2]);c.drawCircle(sx,sy,index==2?23:31,p);
         if(index==2){color(a[0]);c.drawCircle(sx+9,sy-7,20,p);}

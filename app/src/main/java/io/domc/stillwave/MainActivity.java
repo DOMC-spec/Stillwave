@@ -18,8 +18,11 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int WR=-2, FULL=-1;
-    private static final String[] IDS={"focus","relax","sleep","nature"}, NAMES={"Фокус","Отдых","Сон","Природа"};
-    private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Прогулка, не выходя из дома."};
+    private static final String[] IDS={"focus","relax","sleep","nature","walk"}, NAMES={"Фокус","Отдых","Сон","Природа","Прогулка"};
+    // A walking profile must never enter the alarm selector or its transport.
+    private static final String[] ALARM_IDS={"focus","relax","sleep","nature"}, ALARM_NAMES=Arrays.copyOf(NAMES,ALARM_IDS.length);
+    private static final int STEP_REQUEST=2401;
+    private static final String[] LINES={"Ровный фон для одного дела.","Мягкие волны, чтобы выдохнуть.","Тихий фон для конца дня.","Лесной пейзаж, не выходя из дома.","Мягкий бит в твоём темпе."};
     private static final String[] LAYERS=PlaybackService.KEYS;
     private static final int[] BALANCE_LAYERS={MixProfile.WHITE_NOISE,MixProfile.OCEAN,MixProfile.SLEEP_MUSIC,MixProfile.WAKE_MUSIC};
     private final boolean[] available=new boolean[LAYERS.length];
@@ -28,6 +31,7 @@ public final class MainActivity extends Activity {
     private SessionBinding binding;
     private FrameLayout stage,immersionScreen;
     private ImmersionView immersion;private boolean resumed,nightArt;
+    private TextView immersionHint;private long gestureHintUntil;private boolean immersionWasPlaying;
     private int priorSystemUi,priorBarsBehavior,restoreBars;
     private android.window.OnBackInvokedCallback immersiveBack;
     private Part immersionEntry;
@@ -36,7 +40,7 @@ public final class MainActivity extends Activity {
     private Glyph playIcon; private Part playPart,stopPart;private WaveArt art; private Switch adapt;
     private boolean syncing,sceneMixerExpanded;
     private long checkedAlarmAt=-10_000L,cachedAlarmAt;
-    private final Part[] modeParts=new Part[4];private final TextView[] modeLabels=new TextView[4];private final Glyph[] modeIcons=new Glyph[4];
+    private final Part[] modeParts=new Part[IDS.length];private final TextView[] modeLabels=new TextView[IDS.length];private final Glyph[] modeIcons=new Glyph[IDS.length];
     private final SeekBar[] sliders=new SeekBar[LAYERS.length];private final TextView[] percents=new TextView[LAYERS.length];
     private final MixerSections sections=new MixerSections();
     private final LinearLayout[] sectionCards=new LinearLayout[MixerSections.NAMES.length],sectionBodies=new LinearLayout[MixerSections.NAMES.length],layerRows=new LinearLayout[LAYERS.length];
@@ -49,6 +53,13 @@ public final class MainActivity extends Activity {
     private BalanceMixerView balanceMixer;
     private LinearLayout sleepPanel;private RadioGroup sleepChoices;
     private RadioButton deepChoice,classicChoice;
+    private LinearLayout activityPanel,walkPanel;
+    private TextView activityTitle,rhythmLabel,manualLabel,cadenceNote,musicHint;
+    private MaterialSlider rhythmSlider,manualSlider;
+    private Switch lofiSwitch,stepSwitch;
+    private String displayedActivityScene;
+    private boolean stepHardware,pendingStepPermission,applyStepGrant;
+    private long stepRequestRevision;
     private PlaybackService renderedService;
     private int tab, selectedColor=-1;private final int[] scrollPositions=new int[3];
     private SharedPreferences mixes,ui;
@@ -76,7 +87,9 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
-        if(state!=null){sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly"));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
+        stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
+        if(state!=null){pendingStepPermission=state.getBoolean("stepPrompt");applyStepGrant=state.getBoolean("applyStepGrant");stepRequestRevision=state.getLong("stepRevision");
+            sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly"));sceneMixerExpanded=state.getBoolean("inlineMixer");tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         getWindow().setStatusBarColor(0x00000000);getWindow().setNavigationBarColor(0x00000000);
@@ -96,7 +109,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("stepPrompt",pendingStepPermission);out.putBoolean("applyStepGrant",applyStepGrant);out.putLong("stepRevision",stepRequestRevision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("inlineMixer",sceneMixerExpanded);out.putIntArray("scroll",scrollPositions);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(tab!=0)go(0);else if(sceneMixerExpanded){sceneMixerExpanded=false;scrollPositions[0]=0;build();}else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
@@ -151,6 +164,7 @@ public final class MainActivity extends Activity {
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         immersionEntry=null;root.removeAllViews();balanceMixer=null;sceneName=sceneSub=sceneNo=badge=sessionStatus=adaptCaption=timerLabel=alarmLabel=playText=errorText=null;adapt=null;art=null;playPart=stopPart=null;
         sleepPanel=null;sleepChoices=null;deepChoice=classicChoice=null;
+        activityPanel=walkPanel=null;displayedActivityScene=null;
         scopeSummary=null;Arrays.fill(trackingLayer,false);Arrays.fill(layerRows,null);Arrays.fill(sectionCards,null);
         selectedColor=-1;Arrays.fill(modeParts,null);Arrays.fill(sliders,null);Arrays.fill(percents,null);
         scroll=new ScrollView(this);scroll.setFillViewport(false); scroll.setVerticalScrollBarEnabled(false);
@@ -179,7 +193,7 @@ public final class MainActivity extends Activity {
     private void scenePage(){
         LinearLayout hero=col();hero.setBackground(shape(color(R.color.sw_surface),26));hero.setClipToOutline(true);
         FrameLayout top=new FrameLayout(this);art=new WaveArt(this);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
-        sceneNo=tx("01  /  04",11,color(R.color.sw_on_surface),true);sceneNo.setLetterSpacing(.1f);sceneNo.setBackground(shape(color(R.color.sw_background),12));pad(sceneNo,10,5);FrameLayout.LayoutParams no=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);no.setMargins(d(14),d(13),0,0);top.addView(sceneNo,no);
+        sceneNo=tx("01  /  05",11,color(R.color.sw_on_surface),true);sceneNo.setLetterSpacing(.1f);sceneNo.setBackground(shape(color(R.color.sw_background),12));pad(sceneNo,10,5);FrameLayout.LayoutParams no=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);no.setMargins(d(14),d(13),0,0);top.addView(sceneNo,no);
         hero.addView(top,lp(FULL,getResources().getConfiguration().screenHeightDp<540?100:139));
         LinearLayout feet=col();pad(feet,17,13);LinearLayout h=row();sceneName=tx("Фокус",34,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.045f);weight(h,sceneName,WR);
         badge=tx("Пауза",12,color(R.color.sw_secondary),true);badge.setBackground(shape(color(R.color.sw_selected_surface),12));pad(badge,10,5);h.addView(badge);add(feet,h);gap(feet,4);
@@ -200,7 +214,7 @@ public final class MainActivity extends Activity {
             if(i%columns!=0)gap(choices,5);
             weight(choices,p,WR);
         }
-        gap(body,14);addSleepProfile();
+        gap(body,14);addActivityProfile();addSleepProfile();
         LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
         adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
         Part mixer=new Part(color(R.color.sw_surface),17,()->{scrollPositions[0]=scroll.getScrollY();sceneMixerExpanded=!sceneMixerExpanded;build();});pad(mixer,13,9);mixer.addView(new Glyph(this,"mix",color(R.color.sw_secondary)),lp(23,23));gap(mixer,10);weight(mixer,tx(sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер",15,color(R.color.sw_on_surface),true),WR);mixer.addView(new Glyph(this,"arrow",color(R.color.sw_muted)),lp(18,18));asButton(mixer,sceneMixerExpanded?"Свернуть микшер":"Раскрыть микшер и настроить уровни");add(body,mixer);
@@ -211,7 +225,9 @@ public final class MainActivity extends Activity {
     private void showImmersion(){
         if(immersion!=null)return;
         immersionScreen=new FrameLayout(this);immersionScreen.setBackgroundColor(color(R.color.sw_background));
-        immersion=new ImmersionView(this);immersion.setActive(resumed);immersion.setNightMode(nightArt);
+        immersion=new ImmersionView(this);
+        immersion.setSignalSource(()->service!=null?service.visualSignal():AudioVisualSignal.Frame.SILENT);
+        immersionWasPlaying=false;immersion.setActive(resumed);immersion.setNightMode(nightArt);
         immersionScreen.addView(immersion,new FrameLayout.LayoutParams(FULL,FULL));
         // Insets apply to controls only; the art continues behind the cutout and transient bars.
         FrameLayout controls=new FrameLayout(this);
@@ -231,9 +247,12 @@ public final class MainActivity extends Activity {
         night.setThumbResource(R.drawable.sw_switch_thumb);night.setSplitTrack(false);night.setSwitchMinWidth(d(52));
         night.setBackground(shape(color(R.color.sw_surface),20));pad(night,14,7);
         night.setMinimumHeight(d(48));night.setContentDescription("Ночной режим визуализации");night.setChecked(nightArt);
-        night.setOnCheckedChangeListener((button,checked)->{nightArt=checked;if(immersion!=null)immersion.setNightMode(checked);});
+        night.setOnCheckedChangeListener((button,checked)->{nightArt=checked;if(immersion!=null){immersion.setNightMode(checked);refresh();}});
         FrameLayout.LayoutParams base=new FrameLayout.LayoutParams(WR,WR,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-        base.setMargins(d(12),0,d(12),d(14));controls.addView(night,base);
+        base.setMargins(d(12),0,d(12),d(14));LinearLayout footer=col();footer.setGravity(Gravity.CENTER_HORIZONTAL);
+        immersionHint=tx("",13,color(R.color.sw_on_surface),false);immersionHint.setGravity(Gravity.CENTER);
+        immersionHint.setBackground(shape(color(R.color.sw_surface),15));pad(immersionHint,10,5);
+        footer.addView(immersionHint,lp(WR,WR));gap(footer,5);footer.addView(night,lp(WR,WR));controls.addView(footer,base);
         immersionScreen.addView(controls,new FrameLayout.LayoutParams(FULL,FULL));stage.addView(immersionScreen,new FrameLayout.LayoutParams(FULL,FULL));
         if(Build.VERSION.SDK_INT>=33){
             immersiveBack=this::closeImmersion;
@@ -243,7 +262,7 @@ public final class MainActivity extends Activity {
     }
     private void closeImmersion(){
         if(immersion==null)return;
-        removeImmersiveBack();immersion.setActive(false);stage.removeView(immersionScreen);immersionScreen=null;immersion=null;
+        removeImmersiveBack();immersion.setActive(false);stage.removeView(immersionScreen);immersionScreen=null;immersion=null;immersionHint=null;
         setImmersiveBars(false);root.setVisibility(View.VISIBLE);root.requestApplyInsets();
         if(immersionEntry!=null)immersionEntry.requestFocus();refresh();
     }
@@ -276,7 +295,7 @@ public final class MainActivity extends Activity {
         TextView sample=tx("",12,color(R.color.sw_muted),true);
         int needed=d(48);
         for(String name:NAMES)needed=Math.max(needed,(int)Math.ceil(sample.getPaint().measureText(name))+d(12));
-        return available>=4*needed+3*d(5)?4:available>=2*needed+d(5)?2:1;
+        return available>=5*needed+4*d(5)?5:available>=3*needed+2*d(5)?3:available>=2*needed+d(5)?2:1;
     }
     private void transport(LinearLayout into){
         LinearLayout controls=row();playPart=new Part(color(R.color.sw_primary),19,()->withService(()->{PlaybackService.State s=service.snapshot();if(s.playing||s.loading)service.pause();else service.play();}));
@@ -289,6 +308,97 @@ public final class MainActivity extends Activity {
         addSleepProfile();addMixerView();gap(body,12);transport(body);gap(body,18);
         add(body,eyebrow("МОЯ КОЛЛЕКЦИЯ"));gap(body,8);add(body,wordButton("Сохранить текущий микс",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::saveDialog));gap(body,5);add(body,wordButton("Открыть сохранённые миксы",color(R.color.sw_surface),color(R.color.sw_secondary),this::collectionDialog));
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
+    }
+    private static boolean walk(PlaybackService.State s){return s!=null&&!s.waking&&"walk".equals(s.scene);}
+    private static boolean rhythmic(PlaybackService.State s){return walk(s)||(s!=null&&!s.waking&&"focus".equals(s.scene));}
+    private boolean hasStepPermission(){
+        return Build.VERSION.SDK_INT<29||checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    private void addActivityProfile(){
+        activityPanel=col();activityPanel.setVisibility(View.GONE);
+        LinearLayout card=box(color(R.color.sw_surface),18);activityTitle=eyebrow("");add(card,activityTitle);gap(card,7);
+        rhythmLabel=tx("",17,color(R.color.sw_on_surface),true);add(card,rhythmLabel);
+        rhythmSlider=new MaterialSlider(this,color(R.color.sw_primary));rhythmSlider.setMax(100);
+        add(card,rhythmSlider);listenActivity(rhythmSlider,false);
+        lofiSwitch=styledSwitch("Lo-fi вместо минимал-техно");lofiSwitch.setText("Lo-fi вместо минимал-техно");add(card,lofiSwitch);
+        lofiSwitch.setOnCheckedChangeListener((btn,on)->{
+            if(syncing||service==null)return;PlaybackService.State state=service.snapshot();
+            if(rhythmic(state)&&state.scene.equals(displayedActivityScene))service.setLofi(on);
+            refresh();
+        });
+        musicHint=tx("",13,color(R.color.sw_muted),false);add(card,musicHint);
+        walkPanel=col();gap(walkPanel,10);manualLabel=tx("",16,color(R.color.sw_on_surface),true);add(walkPanel,manualLabel);
+        manualSlider=new MaterialSlider(this,color(R.color.sw_secondary));manualSlider.setMin(55);manualSlider.setMax(160);
+        manualSlider.setContentDescription("Ручной темп, ударов в минуту");add(walkPanel,manualSlider);listenActivity(manualSlider,true);
+        stepSwitch=styledSwitch("Подстраивать темп под шаг");stepSwitch.setText("Подстраивать темп под шаг");add(walkPanel,stepSwitch);
+        cadenceNote=tx("",13,color(R.color.sw_muted),false);add(walkPanel,cadenceNote);
+        stepSwitch.setOnCheckedChangeListener((btn,on)->{
+            if(syncing||pendingStepPermission||service==null)return;
+            PlaybackService.State state=service.snapshot();if(!walk(state)||!"walk".equals(displayedActivityScene)){refresh();return;}
+            if(!on)service.setWalkSync(false);
+            else if(hasStepPermission())service.setWalkSync(true);
+            else if(stepHardware){
+                pendingStepPermission=true;stepRequestRevision=state.mixRevision;
+                requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},STEP_REQUEST);
+            }
+            refresh();
+        });
+        add(card,walkPanel);add(activityPanel,card);gap(activityPanel,9);add(body,activityPanel);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
+        super.onRequestPermissionsResult(code,names,results);
+        if(code!=STEP_REQUEST||!pendingStepPermission)return;
+        pendingStepPermission=false;
+        applyStepGrant=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
+        if(!applyStepGrant)toast("Без доступа к шагам остаётся ручной темп.");
+        refresh();
+    }
+    private void listenActivity(MaterialSlider slider,boolean manual){
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            private boolean dragging;private long revision;private PlaybackService source;
+            public void onStartTrackingTouch(SeekBar bar){dragging=true;source=service;revision=service==null?-1:service.snapshot().mixRevision;}
+            public void onStopTrackingTouch(SeekBar bar){dragging=false;source=null;refresh();}
+            public void onProgressChanged(SeekBar bar,int progress,boolean user){
+                if(!user||syncing||service==null)return;
+                PlaybackService.State state=service.snapshot();
+                if(!rhythmic(state)||!state.scene.equals(displayedActivityScene)||(manual&&!walk(state))||
+                    (dragging&&(source!=service||revision!=state.mixRevision)))return;
+                if(manual){service.setWalkBpm(progress);text(manualLabel,manualText(progress));}
+                else{service.setRhythm(progress/100f);text(rhythmLabel,rhythmText(state.lofi,progress));}
+            }
+        });
+    }
+    private String manualText(int bpm){return "Ручной темп · "+bpm+" уд/мин";}
+    private String rhythmText(boolean lofi,int pct){return "Эмбиент → "+(lofi?"lo-fi":"минимал-техно")+" · "+pct+"%";}
+    private void refreshActivityProfile(PlaybackService.State s){
+        if(activityPanel==null)return;
+        boolean show=rhythmic(s),walkingScene=walk(s);
+        String previous=displayedActivityScene;displayedActivityScene=show?s.scene:null;
+        activityPanel.setVisibility(show?View.VISIBLE:View.GONE);if(!show)return;
+        boolean newScene=!s.scene.equals(previous);
+        syncing=true;
+        text(activityTitle,walkingScene?"РИТМ ПРОГУЛКИ":"РИТМ ФОКУСА");
+        if(newScene||!rhythmSlider.isPressed())rhythmSlider.setProgress(Math.round(s.rhythm*100));
+        if(newScene||!manualSlider.isPressed())manualSlider.setProgress(Math.round(s.walkBpm));
+        text(rhythmLabel,rhythmText(s.lofi,rhythmSlider.getProgress()));
+        String range="Ритм: от эмбиента до "+(s.lofi?"lo-fi":"минимал-техно");
+        if(!range.equals(rhythmSlider.getContentDescription()))rhythmSlider.setContentDescription(range);
+        lofiSwitch.setChecked(s.lofi);walkPanel.setVisibility(walkingScene?View.VISIBLE:View.GONE);
+        boolean silent=s.levels[MixProfile.SLEEP_MUSIC]<=0;musicHint.setVisibility(silent?View.VISIBLE:View.GONE);
+        if(silent)text(musicHint,"Музыкальный слой выключен. Добавь «Музыка для сна · генератор» в микшере, чтобы услышать ритм.");
+        if(walkingScene){
+            text(manualLabel,manualText(manualSlider.getProgress()));stepSwitch.setChecked(s.walkSync||pendingStepPermission);
+            stepSwitch.setEnabled(!pendingStepPermission&&(s.walkSync||s.stepAvailable||stepHardware));
+            int current=Math.round(s.effectiveBpm);
+            String note=pendingStepPermission?"Ожидаем разрешения Android…":
+                    !stepHardware&&!s.stepAvailable?"Датчик шагов не найден. Используется ручной темп.":
+                    !s.walkSync?"Ручной темп. Можно разрешить датчик шага без геолокации.":
+                    !s.stepAvailable?"Датчик недоступен. Используется ручной темп.":
+                    !s.playing?"Датчик включится во время воспроизведения прогулки.":
+                    s.walking?"Подстройка по шагам · "+current+" уд/мин":"Нет свежих шагов · сейчас "+current+" уд/мин. Ориентир — ручной темп.";
+            text(cadenceNote,note);
+        }
+        syncing=false;
     }
     private void addSleepProfile(){
         sleepPanel=col();sleepPanel.setVisibility(View.GONE);
@@ -415,12 +525,25 @@ public final class MainActivity extends Activity {
     private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     private void refresh(){
         PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
-        refreshSleepProfile(s);
-        if(immersion!=null)immersion.setPlayback(s);
+        if(applyStepGrant&&s!=null){
+            applyStepGrant=false;
+            if(walk(s)&&s.mixRevision==stepRequestRevision&&hasStepPermission()){
+                service.setWalkSync(true);s=service.snapshot();
+            }
+        }
+        refreshActivityProfile(s);refreshSleepProfile(s);
+        if(immersion!=null){
+            immersion.setPlayback(s);
+            if(playing&&!immersionWasPlaying)gestureHintUntil=SystemClock.elapsedRealtime()+7000;
+            immersionWasPlaying=playing;
+            boolean hint=!nightArt&&(!playing||SystemClock.elapsedRealtime()<gestureHintUntil);
+            immersionHint.setVisibility(hint?View.VISIBLE:View.GONE);
+            if(hint)text(immersionHint,loading?"Готовим звук…":playing?"Веди пальцем по узору. Коснись, чтобы вернуть центр.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
+        }
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
-        if(art!=null){art.update(n,playing&&visible&&immersion==null);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  04",n+1));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
-        if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<4;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
+        if(art!=null){art.update(n,playing&&visible&&immersion==null);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  %02d",n+1,IDS.length));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
+        if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<IDS.length;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
@@ -466,7 +589,7 @@ public final class MainActivity extends Activity {
         new TimePickerDialog(this,(v,hour,minute)->chooseAlarmScene(hour,minute),h,m,true).show();
     }
     private void chooseAlarmScene(int h,int m){
-        LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(3,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
+        LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,ALARM_NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(ALARM_IDS.length-1,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
         gap(f,8);TextView target=tx("",15,color(R.color.sw_on_surface),true);add(f,target);SeekBar gain=new MaterialSlider(this,color(R.color.sw_primary));gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
         gap(f,8);TextView musicLabel=tx("",15,color(R.color.sw_on_surface),true);add(f,musicLabel);
         SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость генератора пробуждения");music.setMax(100);
@@ -483,7 +606,8 @@ public final class MainActivity extends Activity {
             if(service==null){text(planned,"Проигрыватель ещё подключается. Попробуй снова.");return;}
             if(service.snapshot().masterVolume==0f){text(planned,"Общая громкость Stillwave 0%. Подними её в настройках, чтобы будильник было слышно.");return;}
             int id=scenes.getSelectedItemPosition(),targetGain=gain.getProgress();
-            if(AlarmScheduler.scheduleAt(this,preview[0],IDS[id],targetGain/100f,music.getProgress()/100f)){
+            if(id<0||id>=ALARM_IDS.length){toast("Выбери сцену пробуждения");return;}
+            if(AlarmScheduler.scheduleAt(this,preview[0],ALARM_IDS[id],targetGain/100f,music.getProgress()/100f)){
                 ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music.getProgress()).apply();
                 confirm.dismiss();alarmChanged();toast("Будильник установлен: "+alarmClock(preview[0].at));
             }else if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
@@ -550,7 +674,7 @@ public final class MainActivity extends Activity {
         hint.setTextColor(color(progress==0?R.color.sw_primary:R.color.sw_muted));
     }
     private void showAbout(){
-        dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация учитывает только местное время. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();
+        dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация баланса учитывает местное время. В сцене «Прогулка» можно отдельно разрешить датчик шага для подбора темпа, без записи маршрута. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();
     }
     private void credits(){
         String s="Информация о происхождении записей не найдена.";int id=getResources().getIdentifier("sound_credits","raw",getPackageName());

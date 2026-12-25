@@ -24,6 +24,7 @@ final class Glyph extends View {
             case "focus":p.setStrokeWidth(2.2f);c.drawArc(3,3,21,21,15,135,false,p);c.drawArc(3,3,21,21,195,135,false,p);c.drawCircle(12,12,3,p);break;
             case "relax":wave(c,10);wave(c,15);break;
             case "sleep":q.reset();q.moveTo(16.4f,3.8f);q.cubicTo(7,1,1,13,8.2f,19);q.cubicTo(12,22,18,20.8f,20.5f,16.9f);q.cubicTo(12,17.4f,9.3f,9.8f,16.4f,3.8f);c.drawPath(q,p);break;
+            case "walk":c.drawCircle(15,4.3f,1.8f,p);poly(c,5,12,8,11,11,7,14,8,16,12,20,13);poly(c,12,9,10,14,14,17,15,21);poly(c,10,14,8,18,4,21);break;
             case "nature":q.reset();q.moveTo(5,17);q.cubicTo(0,9,13,4,20,4);q.cubicTo(20,14,15,21,6,18);c.drawPath(q,p);c.drawLine(3,21,14,10,p);break;
             case "settings":
                 c.drawCircle(12,12,5.6f,p);c.drawCircle(12,12,2.1f,p);
