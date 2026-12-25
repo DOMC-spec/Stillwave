@@ -32,6 +32,13 @@ class StillwaveUITest(unittest.TestCase):
         self.assertNotIn('0xffffbaa7',A.lower())
         for role in ['sw_background','sw_primary','sw_secondary','sw_on_surface','sw_muted','sw_on_accent']:
             self.assertIn(role,late)
+    def test_slider_explicitly_measures_accessible_touch_area(self):
+        slider=(MAIN/'java/io/domc/stillwave/MaterialSlider.java').read_text()
+        self.assertIn('setMinimumHeight(Math.round(52*density))',slider)
+        self.assertIn('protected synchronized void onMeasure(',slider)
+        self.assertIn('Math.max(getMeasuredHeight(),getSuggestedMinimumHeight())',slider)
+        self.assertIn('resolveSizeAndState(height,heightSpec,0)',slider)
+
     def test_native_widgets_use_same_palette(self):
         xml=(MAIN/'res/values/ui.xml').read_text()
         for item,role in [('windowBackground','sw_background'),('colorAccent','sw_primary'),('colorControlActivated','sw_primary')]:

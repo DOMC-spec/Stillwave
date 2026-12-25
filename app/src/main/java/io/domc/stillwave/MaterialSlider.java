@@ -31,6 +31,13 @@ final class MaterialSlider extends SeekBar {
         setFocusable(true);
     }
 
+    @Override protected synchronized void onMeasure(int widthSpec,int heightSpec){
+        super.onMeasure(widthSpec,heightSpec);
+        // AbsSeekBar measures its intrinsic drawable instead of View's minimum height.
+        int height=Math.max(getMeasuredHeight(),getSuggestedMinimumHeight());
+        setMeasuredDimension(getMeasuredWidthAndState(),resolveSizeAndState(height,heightSpec,0));
+    }
+
     @Override public CharSequence getAccessibilityClassName(){return SeekBar.class.getName();}
 
     @Override protected synchronized void onDraw(Canvas c){
