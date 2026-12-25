@@ -8,6 +8,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.text.Layout;
 import android.view.Gravity;
 import android.view.View;
@@ -15,11 +17,13 @@ import android.view.ViewGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** Device-only black-box UI smoke. No app class imports, playback, alarm or data writes. */
+/** Isolated device, no app class imports. Only the mixer display preference is changed and restored. */
 public final class UiProbe extends Instrumentation {
     private Activity activity;
     private Throwable failed;
     private int captions;
+    private final String[] faders={"Белый шум","Океан","Музыка для сна · генератор","Музыка пробуждения · генератор"};
+    private final int[] levels=new int[4];
 
     @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
     @Override public void onStart(){
@@ -39,10 +43,22 @@ public final class UiProbe extends Instrumentation {
                     require(token("sw_secondary")==c.getColor(android.R.color.system_accent3_200),"Secondary ignores current system palette");
                 }
             });
-            idle(()->tap("Микшер"));
+            idle(()->tap("Погружение"));
+            idle(()->{
+                View exit=find(activity.getWindow().getDecorView(),"Выйти из погружения",false);
+                require(exit!=null&&exit.getHeight()>=dp(48),"Missing accessible immersive exit");
+                View dim=find(activity.getWindow().getDecorView(),"Ночной режим визуализации",false);
+                require(dim!=null&&dim.isShown(),"Missing night control");
+                activity.onBackPressed();
+            });
+            idle(()->{require(button("Погружение").isShown(),"Back failed to restore scene");tap("Микшер");});
+            awaitService();
             idle(()->{
                 SeekBar slider=firstSlider(activity.getWindow().getDecorView());
                 require(slider!=null,"No accessible native slider on default list mixer");
+                require(sliderCount(activity.getWindow().getDecorView())==18,"Detailed mixer omitted layers");
+                String[] required={"Музыка для сна · генератор","Музыка пробуждения · генератор","Тихие окна · запись","За окном светает · запись"};
+                for(String label:required){View layer=find(activity.getWindow().getDecorView(),"Громкость: "+label,false);require(layer instanceof SeekBar&&layer.isEnabled(),"Layer missing or disabled: "+label);}
                 require(slider.isFocusable()&&slider.getContentDescription()!=null,"Slider lost accessibility label or keyboard focus");
                 // Real draw: inspect high above the track, where only the narrow bar should be ink.
                 require(slider.getHeight()>=dp(48),"Touch target below 48dp");
@@ -57,8 +73,24 @@ public final class UiProbe extends Instrumentation {
                 int adjacent=x+dp(11)<bm.getWidth()?x+dp(11):x-dp(11);
                 require(bm.getPixel(adjacent,y)!=ink,"Handle is not narrow");
                 bm.recycle();
+                for(int i=0;i<levels.length;i++)levels[i]=((SeekBar)find(activity.getWindow().getDecorView(),"Громкость: "+faders[i],false)).getProgress();
             });
-            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered labels, system colors, accessible slider and M3 handle.\n");
+            try{
+                chooseMode("Баланс — двумерный регулятор");
+                idle(this::checkPad);
+                idle(()->{
+                    View tree=activity.getWindow().getDecorView();
+                    for(int i=0;i<levels.length;i++){
+                        View bar=find(tree,"Громкость: "+faders[i],false);
+                        require(bar instanceof SeekBar&&bar.isShown()&&bar.getHeight()>=dp(48),"Missing precise range: "+faders[i]);
+                        require(((SeekBar)bar).getProgress()==levels[i],"Opening changed gain: "+faders[i]);
+                    }
+                });
+            }finally{chooseMode("Подробный — все уровни отдельно");}
+            idle(()->{
+                require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
+            });
+            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, 18 detailed ranges, 4 edge readouts and 4 precise ranges, system colors and M3 handle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable cause){
             Bundle result=new Bundle();result.putString("stream","\nFAIL: "+cause+"\n");
@@ -70,6 +102,55 @@ public final class UiProbe extends Instrumentation {
         waitForIdleSync();
         runOnMainSync(()->{try{task.run();}catch(Throwable t){failed=t;}});
         if(failed!=null)throw new AssertionError(failed);
+    }
+    private void awaitService(){
+        long end=SystemClock.uptimeMillis()+4000;boolean[] ready={false};
+        do{
+            idle(()->{SeekBar v=firstSlider(activity.getWindow().getDecorView());ready[0]=v!=null&&v.isEnabled();});
+            if(ready[0])return;
+            SystemClock.sleep(60);
+        }while(SystemClock.uptimeMillis()<end);
+        throw new AssertionError("Playback service did not bind");
+    }
+    private void chooseMode(String name){
+        idle(()->tap("Настройки"));clickInDialog(name);clickInDialog("Готово");
+    }
+    private void clickInDialog(String text){
+        long end=SystemClock.uptimeMillis()+4000;
+        do{
+            AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            if(root!=null){
+                for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(text)){
+                    if(node.getText()!=null&&text.contentEquals(node.getText())&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
+                }
+            }
+            SystemClock.sleep(60);
+        }while(SystemClock.uptimeMillis()<end);
+        throw new AssertionError("Dialog choice not clickable: "+text);
+    }
+    private void checkPad(){
+        View tree=activity.getWindow().getDecorView();
+        View field=prefix(tree,"Поле баланса.",false);
+        require(field!=null&&Math.abs(field.getWidth()-field.getHeight())<=1&&field.getWidth()>=dp(96),"XY field is not usable/square");
+        int[] p=position(field);
+        String[] edges={"Белый шум","Океан","Музыка сна","Музыка пробуждения"};
+        for(int i=0;i<edges.length;i++){
+            TextView t=(TextView)prefix(tree,edges[i]+"\n",true);require(t!=null,"Missing edge: "+edges[i]);
+            Layout l=t.getLayout();require(l!=null&&l.getLineCount()>0&&l.getLineEnd(l.getLineCount()-1)==t.length(),"Cut-off edge: "+edges[i]);
+            for(int j=0;j<l.getLineCount();j++)require(l.getEllipsisCount(j)==0,"Ellipsized edge: "+edges[i]);
+            require(t.getHeight()-t.getPaddingBottom()-t.getPaddingTop()>=l.getHeight(),"Clipped edge height: "+edges[i]);
+            int[] q=position(t);
+            boolean surrounds=i==0?q[0]+t.getWidth()<=p[0]+1:i==1?q[0]>=p[0]+field.getWidth()-1:i==2?q[1]+t.getHeight()<=p[1]+1:q[1]>=p[1]+field.getHeight()-1;
+            require(surrounds,"Label is not on its own side: "+edges[i]);
+        }
+        require(field.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null),"Could not reveal exact ranges");
+    }
+    private int[] position(View v){int[] p=new int[2];v.getLocationOnScreen(p);return p;}
+    private View prefix(View v,String prefix,boolean text){
+        CharSequence value=text&&v instanceof TextView?((TextView)v).getText():!text?v.getContentDescription():null;
+        if(value!=null&&value.toString().startsWith(prefix))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View hit=prefix(g.getChildAt(i),prefix,text);if(hit!=null)return hit;}}
+        return null;
     }
     private int dp(float v){return Math.round(v*activity.getResources().getDisplayMetrics().density);}
     private int token(String name){
@@ -107,6 +188,11 @@ public final class UiProbe extends Instrumentation {
                  :v.getContentDescription()!=null&&value.contentEquals(v.getContentDescription()))return v;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View hit=find(g.getChildAt(i),value,byText);if(hit!=null)return hit;}}
         return null;
+    }
+    private int sliderCount(View v){
+        int total=v instanceof SeekBar?1:0;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)total+=sliderCount(g.getChildAt(i));}
+        return total;
     }
     private SeekBar firstSlider(View v){
         if(v instanceof SeekBar)return (SeekBar)v;

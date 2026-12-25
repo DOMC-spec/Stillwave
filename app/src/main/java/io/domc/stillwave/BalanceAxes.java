@@ -1,31 +1,36 @@
 package io.domc.stillwave;
 
-/** Presentation of three independent layer levels, rounded only at the UI boundary. */
+/** Read-only projection of independent user-space gains. Pad coordinates are not percentages of the layers. */
 final class BalanceAxes {
-    private float white, ocean, melody;
-    int white(){return percent(white);}
-    int ocean(){return percent(ocean);}
-    int y(){return percent(melody);}
-
-    /** If both are muted, display the neutral midpoint without introducing new sound. */
+    static final int WHITE=0,OCEAN=1,SLEEP=2,WAKE=3;
+    private final float[] levels=new float[4];
+    int white(){return percent(WHITE);}
+    int ocean(){return percent(OCEAN);}
+    int sleep(){return percent(SLEEP);}
+    int wake(){return percent(WAKE);}
+    int percent(int layer){return Math.round(100f*levels[layer]);}
+    String value(int layer){
+        int p=percent(layer);
+        if(p==0&&levels[layer]>0f)return "<1%";
+        if(p==100&&levels[layer]<1f)return ">99%";
+        return p+"%";
+    }
     int x(){
-        float total = white + ocean;
-        return total==0f ? 50 : Math.round(100f * ocean / total);
+        float total=levels[WHITE]+levels[OCEAN];
+        return total==0f?50:Math.round(100f*levels[OCEAN]/total);
     }
-    void sync(float white, float ocean, float melody){
-        this.white=level(white); this.ocean=level(ocean); this.melody=level(melody);
+    int y(){return Math.max(sleep(),wake());}
+    void sync(float white,float ocean,float sleep,float wake){
+        levels[WHITE]=level(white);levels[OCEAN]=level(ocean);
+        levels[SLEEP]=level(sleep);levels[WAKE]=level(wake);
     }
-    boolean moveX(int percent){
-        int next=clamp(percent);
-        if(next==x() && !(next==0&&ocean>0f) && !(next==100&&white>0f))return false;
-        white=(100-next)/100f; ocean=next/100f; return true;
+    boolean wouldMoveX(int p){
+        return p!=x()||(p==0&&levels[OCEAN]>0f)||(p==100&&levels[WHITE]>0f);
     }
-    boolean moveY(int percent){
-        int next=clamp(percent);
-        if(next==y() && !(next==0&&melody>0f) && !(next==100&&melody<1f))return false;
-        melody=next/100f; return true;
+    boolean wouldMoveY(int p){
+        float top=Math.max(levels[SLEEP],levels[WAKE]);
+        return p!=y()||(p==0&&top>0f)||(p==100&&top<1f);
     }
-    private static float level(float value){return Float.isNaN(value)||Float.isInfinite(value)?0f:Math.max(0f,Math.min(1f,value));}
-    private static int percent(float value){return Math.round(value*100);}
-    private static int clamp(int percent){return Math.max(0,Math.min(100,percent));}
+    boolean wouldSet(int layer,int p){return levels[layer]!=p/100f;}
+    private static float level(float v){return Float.isNaN(v)||Float.isInfinite(v)?0f:Math.max(0f,Math.min(1f,v));}
 }
