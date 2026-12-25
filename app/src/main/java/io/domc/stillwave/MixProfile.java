@@ -4,25 +4,35 @@ import java.util.Arrays;
 
 /** Per-session sliders in user space, independent from safe normalized output gains. */
 final class MixProfile {
-    static final String[] KEYS={"rain","ocean","forest","wind","white_noise","brown_noise","sleep_music","wake_music"};
+    static final String[] KEYS={"rain","ocean","forest","wind","white_noise","brown_noise","sleep_music","wake_music",
+        "pink_noise","storm","creek","fireplace","night_forest","window_rain","recorded_sleep","recorded_relax","sleep_recording","wake_recording"};
     static final int OCEAN=1, WHITE_NOISE=4, SLEEP_MUSIC=6, WAKE_MUSIC=7;
+    // The four optional recorded scores stay separate from the live melody axis.
+    static final int RECORDED_SLEEP=14, RECORDED_RELAX=15, SLEEP_RECORDING=16, WAKE_RECORDING=17;
     private static final String[] NAMES={"focus","relax","sleep","nature"};
     private static final float[][] PRESETS={
-        {.58f,0,.24f,.12f,.18f,0,0,0}, {.20f,.68f,.36f,.18f,0,0,0,0},
+        {.58f,0,.24f,.12f,.18f,0,.24f,0}, {.20f,.68f,.36f,.18f,0,0,.32f,0},
         {.65f,.30f,0,.20f,0,.38f,.38f,0}, {.22f,.13f,.64f,.37f,0,0,0,0}
     };
     private static final float[][] ADAPT={
         {1.04f,1f,1.10f,.98f,1f,.96f,1,1}, {1,1,1,1,1,1,1,1},
         {.98f,1.05f,.90f,.96f,.9f,1.05f,1,1}, {.83f,.89f,.72f,.81f,.80f,.94f,1,1}
     };
-    // Six nature/noise peaks <1.48 combined, plus <0.12 for each original music bed.
-    // Fixed .55 gain bounds the all-faders, all-in-phase peak below .946 without pumping.
-    static final float TRACK_GAIN=.55f;
+    // Decoded bounds of all 16 recordings plus two live scores (0.12 peak each).
+    // Fixed headroom, even for an all-faders, perfectly in-phase mix; see tools/check_packaged_audio.py.
+    static final float TRACK_GAIN=.33f;
     boolean adaptive;
     String scene="focus";
-    private float[] base=PRESETS[0].clone();
+    private float[] base=Arrays.copyOf(PRESETS[0],KEYS.length);
     private final float[] manual=new float[KEYS.length];
     MixProfile(){clearManual();}
+    /** Returns null for a live score, the OGG name for a recorded layer (including legacy aliases). */
+    static String recordingKey(String layer){
+        if("sleep_music".equals(layer)||"wake_music".equals(layer))return null;
+        if("sleep_recording".equals(layer))return "sleep_music";
+        if("wake_recording".equals(layer))return "wake_music";
+        return layer;
+    }
     void clearManual(){Arrays.fill(manual,Float.NaN);}
     static int daypart(int hour){return hour>=6&&hour<11?0:hour>=11&&hour<17?1:hour>=17&&hour<22?2:3;}
     boolean select(String id,boolean reset){
@@ -31,24 +41,25 @@ final class MixProfile {
     }
     boolean usePreset(String id,boolean reset){
         for(int i=0;i<NAMES.length;i++) if(NAMES[i].equals(id)){
-            scene=id;base=PRESETS[i].clone();if(reset)clearManual();return true;
+            scene=id;base=Arrays.copyOf(PRESETS[i],KEYS.length);if(reset)clearManual();return true;
         }
         return false;
     }
-    /** A scheduled wake snapshots its own music amount; never inherit a live sleep soundtrack. */
+    /** Only the two live scores implement the wake soundtrack control. Explicit recorded layers stay selected. */
     boolean useWake(String id,float[] custom,float wakeMusic){
         if(!valid(wakeMusic))return false;
         if(!(custom==null?usePreset(id,true):apply(id,custom)))return false;
-        set(SLEEP_MUSIC,0);set(WAKE_MUSIC,wakeMusic);return true;
+        set(SLEEP_MUSIC,0);set(WAKE_MUSIC,wakeMusic);
+        return true;
     }
     boolean apply(String id,float[] value){
-        if(id==null||id.trim().isEmpty()||id.length()>100||value==null||value.length!=KEYS.length)return false;
+        if(id==null||id.trim().isEmpty()||id.length()>100||value==null||!(value.length==6||value.length==8||value.length==KEYS.length))return false;
         for(float v:value)if(!valid(v))return false;
-        base=value.clone();clearManual();scene=id;return true;
+        base=Arrays.copyOf(value,KEYS.length);clearManual();scene=id;return true;
     }
     static boolean valid(float v){return !Float.isNaN(v)&&v>=0&&v<=1;}
     boolean set(int i,float v){if(i<0||i>=manual.length||!valid(v))return false;manual[i]=v;return true;}
-    /** Group control changes only the soundtrack layers; relative levels survive nonzero edits. */
+    /** Group control changes only the generated soundtracks; relative levels survive nonzero edits. */
     boolean setMusicBalance(float level,boolean waking,int hour){
         if(!valid(level))return false;
         float[] current=levels(hour);float sleep=current[SLEEP_MUSIC],wake=current[WAKE_MUSIC];
@@ -67,12 +78,12 @@ final class MixProfile {
     float[] levels(int hour){
         float[] out=new float[KEYS.length];
         for(int i=0;i<out.length;i++)out[i]=Float.isNaN(manual[i])?
-            Math.min(1,base[i]*(adaptive?ADAPT[daypart(hour)][i]:1)):manual[i];
+            Math.min(1,base[i]*(adaptive&&i<ADAPT[0].length?ADAPT[daypart(hour)][i]:1)):manual[i];
         return out;
     }
     float[] gains(int hour,boolean[] available){
         float[] out=levels(hour);
-        for(int i=0;i<out.length;i++)out[i]=available[i]?out[i]*TRACK_GAIN:0;
+        for(int i=0;i<out.length;i++)out[i]=i<available.length&&available[i]?out[i]*TRACK_GAIN:0;
         return out;
     }
 }

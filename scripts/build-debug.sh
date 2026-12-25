@@ -23,7 +23,7 @@ PY
 "$BT/aapt2" compile --dir "$SRC/res" -o "$W/resources.zip"
 assets=(); [[ ! -d "$SRC/assets" ]] || assets=(-A "$SRC/assets")
 "$BT/aapt2" link -I "$PLAT" --manifest "$W/AndroidManifest.xml" --java "$W/gen" \
-  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 2 --version-name '1.1.0' \
+  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 3 --version-name '1.2.0' \
   --debug-mode -0 ogg -0 wav -0 mp3 -0 m4a -0 flac "${assets[@]}" -o "$W/resources.apk" "$W/resources.zip"
 # Preserve paths containing spaces; use class files via a jar to keep d8 arguments short.
 mapfile -d '' -t javafiles < <(find "$SRC/java" "$W/gen" -type f -name '*.java' -print0)
@@ -34,6 +34,10 @@ java -m jdk.jartool/sun.tools.jar.Main --create --no-manifest --file "$W/app.jar
 (cd "$W/dex" && zip -q -0 "$W/resources.apk" classes*.dex)
 "$BT/zipalign" -P 16 -f 4 "$W/resources.apk" "$W/aligned.apk"
 KS=${STILLWAVE_DEBUG_KEYSTORE:-$HOME/.local/share/stillwave/beta-test.keystore}
+if [[ ! -f $KS && -n ${STILLWAVE_DEBUG_KEYSTORE:-} ]]; then
+  printf "Configured beta signing key not found; refusing to generate replacement.\n" >&2
+  exit 1
+fi
 if [[ ! -f $KS ]]; then
   mkdir -p "$(dirname -- "$KS")"
   (umask 077; keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
