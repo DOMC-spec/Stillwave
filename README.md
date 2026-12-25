@@ -63,6 +63,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 ## Проверки и состояние
 
 - Нативная сборка APK, проверка криптографической подписи и независимое ревью исходников по двум направлениям (Standards и Spec) выполнены.
+- SHA-256 проверенной сборки 1.5.0: `dd50fed2ff588c11ebf631b4b4f88fded259d7c93c04fdcfa62707b546b4d4d6`. [Протокол 1.5](docs/TEST-REPORT-1.5.md): 33/33 host, Standards/Spec PASS, Pixel ожидается.
 - SHA-256 проверенной сборки 1.4.0: `a0467c1ab3bc5cc3688a0cf9f7fa8f3237970eb331f988ab0361c628d35ad23d`. [Протокол 1.4](docs/TEST-REPORT-1.4.md).
 - SHA-256 проверенной сборки 1.3.0: `74cb5f122f26f37c29876812d3e6eb413415d8aeaa2fdaa9243754d71eb7d581`. Подробный [протокол 1.3](docs/TEST-REPORT-1.3.md).
 - SHA-256 проверенной сборки 1.2.0: `c67ca50aa5fb1684092cc4c6e327a118b52a6bf604cebaa7062ce69dbae890f3`. Подробный [протокол 1.2](docs/TEST-REPORT-1.2.md).
