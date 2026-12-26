@@ -43,6 +43,9 @@ public final class MainActivity extends Activity {
     private android.window.OnBackInvokedCallback immersiveBack;
     private Part immersionEntry;
     private LinearLayout root,body,nav; private ScrollView scroll;
+    private TextView timerCountdown,timerStatus;
+    private Part timerClear,alarmCancel,alarmEntry;
+    private TimerRow sleepTimerRow,pomoTimerRow;
     private TextView sceneName,sceneSub,sceneNo,badge,sessionStatus,adaptCaption,timerLabel,alarmLabel,playText,errorText;
     private TextView transportTitle,transportStatus; private LinearLayout transportErrors; private Part retryPart;
     private AlertDialog transportConfirm;
@@ -83,7 +86,7 @@ public final class MainActivity extends Activity {
         }
     }
     private final ArrayList<PageFrame> pages=new ArrayList<>();
-    private ArrayList<Bundle> pendingPages;
+    private ArrayList<Bundle> pendingPages;private Bundle pendingRootFocus;
     private android.window.OnBackInvokedCallback pageBack;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
     /** Retain the application-context binding across rotation, not an Activity or any View. */
@@ -107,7 +110,7 @@ public final class MainActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName n){live=null;publish();}
     }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         favorites=new FavoriteScenes(ui.getAll().get(FAVORITES_KEY));
         if(state!=null){autoPermissionPending=state.getBoolean("autoPending");autoPermissionGranted=state.getBoolean("autoGrant");}
@@ -122,7 +125,7 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
         appliedPalette=paletteSignature();stage=new FrameLayout(this);stage.addView(root,new FrameLayout.LayoutParams(FULL,FULL));setContentView(stage);root.requestApplyInsets();build();
-        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();else pendingPages=state.getParcelableArrayList("pages");}
+        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();else{pendingPages=state.getParcelableArrayList("pages");pendingRootFocus=state.getBundle("pageRootFocus");}}
         binding=(SessionBinding)getLastNonConfigurationInstance();
         if(binding==null)binding=new SessionBinding(getApplicationContext());
         binding.attach(this);
@@ -187,6 +190,7 @@ public final class MainActivity extends Activity {
     private LinearLayout box(int color,int radius){LinearLayout l=col();l.setBackground(shape(color,radius));pad(l,16,15);return l;}
     /** Secondary pages keep the originating views alive. Each editable field updates draft synchronously. */
     private void showPage(String key,String title,Bundle draft,PageBuilder builder){
+        pendingPages=null;pendingRootFocus=null;
         if(draft==null)draft=new Bundle();
         if(!pages.isEmpty()&&pages.get(pages.size()-1).key.equals(key))return;
         View origin=pages.isEmpty()?root:pages.get(pages.size()-1).surface;
@@ -208,7 +212,7 @@ public final class MainActivity extends Activity {
         origin.setVisibility(View.GONE);stage.addView(surface,new FrameLayout.LayoutParams(FULL,FULL));surface.requestApplyInsets();
         PageFrame frame=new PageFrame(key,draft,surface,scroller,focus);pages.add(frame);
         if(Build.VERSION.SDK_INT>=33&&pageBack==null){pageBack=this::closePage;getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,pageBack);}
-        builder.render(content,draft);
+        surface.setFocusableInTouchMode(true);surface.requestFocus();builder.render(content,draft);
     }
     private Bundle pageDraft(){return pages.isEmpty()?null:pages.get(pages.size()-1).draft;}
     private void pageRefresh(Runnable refresh){if(!pages.isEmpty())pages.get(pages.size()-1).refresh=refresh;}
@@ -224,28 +228,67 @@ public final class MainActivity extends Activity {
         refresh();
     }
     private void closePages(){while(!pages.isEmpty())closePage();}
+    private Bundle describeFocus(View container,View focus){
+        if(focus==null)return null;
+        ArrayList<Integer> reversed=new ArrayList<>();View v=focus;
+        while(v!=container){
+            if(!(v.getParent() instanceof ViewGroup))return null;
+            ViewGroup group=(ViewGroup)v.getParent();reversed.add(group.indexOfChild(v));v=group;
+        }
+        int[] path=new int[reversed.size()];for(int i=0;i<path.length;i++)path[i]=reversed.get(path.length-1-i);
+        Bundle result=new Bundle();result.putIntArray("path",path);result.putString("type",focus.getClass().getName());
+        if(focus.getContentDescription()!=null)result.putString("description",focus.getContentDescription().toString());
+        if(focus instanceof EditText){EditText field=(EditText)focus;result.putInt("selectionStart",field.getSelectionStart());result.putInt("selectionEnd",field.getSelectionEnd());}
+        return result;
+    }
+    private void restoreFocus(View container,Bundle saved){
+        if(saved==null)return;int[] path=saved.getIntArray("path");if(path==null)return;View v=container;
+        for(int i:path){if(!(v instanceof ViewGroup)||i<0||i>=((ViewGroup)v).getChildCount())return;v=((ViewGroup)v).getChildAt(i);}
+        String description=v.getContentDescription()==null?null:v.getContentDescription().toString();
+        if(!v.getClass().getName().equals(saved.getString("type"))||!Objects.equals(description,saved.getString("description")))return;
+        if(!v.isShown()||!v.isEnabled()||!v.requestFocus())return;
+        if(v instanceof EditText){EditText field=(EditText)v;int start=saved.getInt("selectionStart",-1),end=saved.getInt("selectionEnd",-1);
+            if(start>=0&&end>=0&&start<=field.length()&&end<=field.length())field.setSelection(start,end);}
+    }
     private void savePages(Bundle out){
         ArrayList<Bundle> saved=new ArrayList<>();
-        if(pendingPages!=null)saved.addAll(pendingPages);
-        else for(PageFrame frame:pages){Bundle entry=new Bundle();entry.putString("key",frame.key);entry.putBundle("draft",new Bundle(frame.draft));entry.putInt("scroll",frame.scroller.getScrollY());saved.add(entry);}
+        if(pendingPages!=null){saved.addAll(pendingPages);out.putBundle("pageRootFocus",pendingRootFocus);}
+        else{
+            out.putBundle("pageRootFocus",describeFocus(root,pages.isEmpty()?root.findFocus():pages.get(0).returnFocus));
+            for(int i=0;i<pages.size();i++){
+                PageFrame frame=pages.get(i);Bundle entry=new Bundle();entry.putString("key",frame.key);
+                entry.putBundle("draft",new Bundle(frame.draft));entry.putInt("scroll",frame.scroller.getScrollY());
+                View focus=i+1<pages.size()?pages.get(i+1).returnFocus:frame.surface.findFocus();
+                entry.putBundle("focus",describeFocus(frame.surface,focus));saved.add(entry);
+            }
+        }
         out.putParcelableArrayList("pages",saved);
     }
     private void restorePagesWhenReady(){
         if(service==null||pendingPages==null)return;
-        ArrayList<Bundle> saved=pendingPages;pendingPages=null;
+        ArrayList<Bundle> saved=pendingPages;Bundle rootFocus=pendingRootFocus;pendingPages=null;pendingRootFocus=null;
+        restoreFocus(root,rootFocus);
         for(Bundle entry:saved){
             String key=entry.getString("key");if(key==null)break;
             int depth=pages.size();restorePage(key,entry.getBundle("draft"));if(pages.size()==depth)break;
-            ScrollView target=pages.get(pages.size()-1).scroller;target.post(()->target.scrollTo(0,entry.getInt("scroll")));
+            PageFrame frame=pages.get(pages.size()-1);
+            frame.scroller.post(()->frame.scroller.scrollTo(0,entry.getInt("scroll")));
+            restoreFocus(frame.surface,entry.getBundle("focus"));
         }
     }
     private void restorePage(String key,Bundle draft){
         switch(key){
+            case "sleepTimer": showPage(key,"Таймер сна",draft,this::buildSleepEditor); break;
+            case "pomodoroTimer": showPage(key,"Pomodoro",draft,this::buildPomoEditor); break;
+            case "scenarioList": showPage(key,"Сценарии",draft,this::buildScenarioList); break;
+            case "scenarioEditor":
+                if(draft!=null)try{ScenarioPlan plan=ScenarioPlan.valueOf(draft.getString("plan",""));showPage(key,plan.label,draft,this::buildScenarioEditor);}catch(IllegalArgumentException ignored){}
+                break;
             // SW-UX route owners: insert your unique key(s) here. Never apply draft on restoration.
             default: break;
         }
     }
-    private void go(int next){closePages();if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
+    private void go(int next){pendingPages=null;pendingRootFocus=null;closePages();if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
     private void build(){
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         if(sceneBalance!=null)sceneBalance.disable();
@@ -282,42 +325,59 @@ public final class MainActivity extends Activity {
         }
         add(root,nav);refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
     }
+    /** One accessible destination: the title, supporting text and icon are a single hit target. */
+    private final class SceneEntry extends Part {
+        final TextView subtitle;
+        SceneEntry(String icon,String title,String hint,Runnable action){
+            super(Color.TRANSPARENT,0,action);
+            setGravity(Gravity.START|Gravity.CENTER_VERTICAL);setMinimumHeight(d(60));pad(this,14,9);
+            addView(new Glyph(MainActivity.this,icon,color(R.color.sw_secondary)),lp(24,24));gap(this,12);
+            LinearLayout words=col();add(words,tx(title,16,color(R.color.sw_on_surface),true));gap(words,2);
+            subtitle=tx(hint,14,color(R.color.sw_muted),false);add(words,subtitle);weight(this,words,WR);
+            gap(this,8);addView(new Glyph(MainActivity.this,"arrow",color(R.color.sw_muted)),lp(20,20));
+            asButton(this,title);words.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        void hint(String value){text(subtitle,value);}
+    }
+    private void sceneDivider(LinearLayout list){
+        View divider=new View(this);divider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        divider.setBackgroundColor(color(R.color.sw_track));divider.setAlpha(.45f);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(FULL,Math.max(1,d(.5f)));
+        params.leftMargin=d(50);params.rightMargin=d(14);list.addView(divider,params);
+    }
     private void scenePage(){
-        LinearLayout hero=col();hero.setBackground(shape(color(R.color.sw_surface),26));hero.setClipToOutline(true);
-        FrameLayout top=new FrameLayout(this);art=new WaveArt(this);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
-        sceneNo=tx("01  /  05",11,color(R.color.sw_on_surface),true);sceneNo.setLetterSpacing(.1f);sceneNo.setBackground(shape(color(R.color.sw_background),12));pad(sceneNo,10,5);FrameLayout.LayoutParams no=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);no.setMargins(d(14),d(13),0,0);top.addView(sceneNo,no);
-        bookmark=iconButton("saved","В избранное",color(R.color.sw_surface),color(R.color.sw_on_surface),this::toggleFavorite);
-        FrameLayout.LayoutParams star=new FrameLayout.LayoutParams(d(48),d(48),Gravity.TOP|Gravity.END);
-        star.setMargins(d(10),d(10),d(10),0);top.addView(bookmark,star);
+        LinearLayout hero=col();hero.setBackground(shape(color(R.color.sw_surface),24));hero.setClipToOutline(true);
+        FrameLayout top=new FrameLayout(this);art=new WaveArt(this);art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
         hero.addView(top,lp(FULL,getResources().getConfiguration().screenHeightDp<540?100:139));
-        LinearLayout feet=col();pad(feet,17,13);LinearLayout h=row();sceneName=tx("Фокус",34,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.045f);weight(h,sceneName,WR);
-        badge=tx("Пауза",12,color(R.color.sw_secondary),true);badge.setBackground(shape(color(R.color.sw_selected_surface),12));pad(badge,10,5);h.addView(badge);add(feet,h);gap(feet,4);
-        sceneSub=tx(LINES[0],14,color(R.color.sw_muted),false);add(feet,sceneSub);add(hero,feet);add(body,hero);gap(body,13);
-        LinearLayout shortcuts=adaptiveRow();
-        addShortcut(shortcuts,wordButton("Моя коллекция",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::showCollection));
-        immersionEntry=wordButton("Погружение",color(R.color.sw_surface_high),color(R.color.sw_secondary),this::showImmersion);
-        addShortcut(shortcuts,immersionEntry);add(body,shortcuts);
-        gap(body,15);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
-        LinearLayout choices=null;int columns=sceneColumns();
+        LinearLayout feet=row();pad(feet,16,12);
+        LinearLayout words=col();sceneName=tx("Сцена",28,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.035f);
+        add(words,sceneName);gap(words,4);sceneSub=tx("Подключаем проигрыватель…",14,color(R.color.sw_muted),false);add(words,sceneSub);weight(feet,words,WR);gap(feet,12);
+        bookmark=iconButton("saved","В избранное",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::toggleFavorite);
+        bookmark.setBackground(surface(color(R.color.sw_surface_high),24));feet.addView(bookmark,lp(48,48));
+        add(hero,feet);add(body,hero);gap(body,12);
+        LinearLayout choiceRow=null;int columns=sceneColumns();
         for(int i=0;i<IDS.length;i++){
-            if(i%columns==0){choices=row();choices.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choices);}
+            if(i%columns==0){choiceRow=row();choiceRow.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choiceRow);}
             final int n=i;
             Part p=new ScenePart(color(R.color.sw_surface),17,()->withService(()->service.selectScene(IDS[n])));
-            modeParts[i]=p;p.setOrientation(LinearLayout.VERTICAL);pad(p,3,7);
+            modeParts[i]=p;p.setOrientation(LinearLayout.VERTICAL);p.setMinimumHeight(d(60));pad(p,3,7);
             modeIcons[i]=new Glyph(this,IDS[i],color(R.color.sw_muted));
             p.addView(modeIcons[i],lp(21,21));gap(p,5);
             modeLabels[i]=caption(p,NAMES[i],color(R.color.sw_muted),true);
             asButton(p,"Сцена: "+NAMES[i]);
-            if(i%columns!=0)gap(choices,5);
-            weight(choices,p,WR);
+            if(i%columns!=0)gap(choiceRow,5);
+            weight(choiceRow,p,WR);
         }
-        gap(body,9);LinearLayout modes=adaptiveRow();
-        autoButton=wordButton("Авто",color(R.color.sw_surface),color(R.color.sw_secondary),()->withService(this::autoDialog));
-        addShortcut(modes,autoButton);
-        scenarioButton=wordButton("Сценарии",color(R.color.sw_surface),color(R.color.sw_on_surface),()->withService(this::scenarioPicker));
-        sessionActions.add(scenarioButton);addShortcut(modes,scenarioButton);add(body,modes);
+        gap(body,12);LinearLayout destinations=col();destinations.setBackground(shape(color(R.color.sw_surface),22));destinations.setClipToOutline(true);
+        immersionEntry=new SceneEntry("immersion","Погружение","Три интерактивных вида",this::showImmersion);
+        add(destinations,immersionEntry);sceneDivider(destinations);
+        add(destinations,new SceneEntry("collection","Моя коллекция","Избранное и свои миксы",this::showCollection));sceneDivider(destinations);
+        autoButton=new SceneEntry("auto","Авто","Выбор сцены по расписанию",()->withService(this::autoDialog));
+        add(destinations,autoButton);sceneDivider(destinations);
+        scenarioButton=new SceneEntry("scenario","Сценарии","Готовые последовательности",()->withService(this::scenarioPicker));
+        sessionActions.add(scenarioButton);add(destinations,scenarioButton);add(body,destinations);
         whyAuto=tx("",14,color(R.color.sw_secondary),false);gap(body,5);add(body,whyAuto);
-        gap(body,10);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
+        gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
     private LinearLayout adaptiveRow(){
         return getResources().getConfiguration().screenWidthDp<320||getResources().getConfiguration().fontScale>1.3f?col():row();
@@ -498,7 +558,10 @@ public final class MainActivity extends Activity {
             transportConfirm=dialog(stop?"Остановить рассвет?":"Приостановить рассвет?")
                     .setMessage("Это также отменит запланированный сигнал будильника.")
                     .setNegativeButton("Назад",null).setPositiveButton("Отменить будильник",(d,w)->{
-                        if(service==expected&&expected.snapshot().dawning&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop);
+                        if(service==expected){
+                            PlaybackService.State fresh=expected.snapshot();
+                            if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop);
+                        }
                     }).create();
             transportConfirm.setOnDismissListener(d->transportConfirm=null);transportConfirm.show();return;
         }
@@ -792,18 +855,77 @@ public final class MainActivity extends Activity {
         });
     }
     private void timersPage(){
-        heading("СТУДИЯ  /  03","Таймеры","Сценарий, таймер сна и Pomodoro работают по одному. Пауза останавливает отсчёт.");
-        LinearLayout info=box(color(R.color.sw_selected_surface),20);add(info,eyebrow("ТЕКУЩАЯ СЕССИЯ"));gap(info,7);timerLabel=tx("Без таймера",21,color(R.color.sw_on_surface),true);add(info,timerLabel);add(body,info);gap(body,11);
-        scenarioButton=wordButton("Сценарии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(this::scenarioPicker));
-        sessionActions.add(scenarioButton);add(body,scenarioButton);gap(body,8);
-        toolCard("Таймер сна","От 5 минут до 2 часов. В конце звук плавно стихнет.","Задать длительность",this::sleepDialog);
-        toolCard("Pomodoro","Чередует сцены «Фокус» и «Отдых». По умолчанию 25 и 5 минут.","Настроить цикл",this::pomoDialog);
-        Part clear=wordButton("Снять таймер сессии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(()->{if(service.snapshot().scenario!=null)service.cancelScenario();else service.clearTimers();}));sessionActions.add(clear);add(body,clear);gap(body,17);
-        LinearLayout wake=box(color(R.color.sw_surface),20);add(wake,eyebrow("ПРОБУЖДЕНИЕ"));gap(wake,5);add(wake,tx("Мягкий будильник",21,color(R.color.sw_on_surface),true));gap(wake,4);
-        add(wake,tx("Один раз, в выбранное время. Можно добавить тихий рассвет за 5 минут и отдельно включить «Сон» на ночь. Используется громкость медиа. Для важного подъёма поставь запасной будильник в системных «Часах».",14,color(R.color.sw_muted),false));gap(wake,8);
-        alarmLabel=tx("",14,color(R.color.sw_secondary),true);add(wake,alarmLabel);gap(wake,9);add(wake,wordButton("Настроить будильник",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::alarmDialog));gap(wake,4);add(wake,wordButton("Отменить будильник",color(R.color.sw_surface),color(R.color.sw_muted),()->{AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");}));add(body,wake);
+        LinearLayout info=box(color(R.color.sw_selected_surface),20);
+        timerLabel=tx("Состояние сессии неизвестно",18,color(R.color.sw_on_surface),true);add(info,timerLabel);
+        timerCountdown=tx("",30,color(R.color.sw_on_surface),true);add(info,timerCountdown);
+        timerStatus=tx("",13,color(R.color.sw_muted),false);add(info,timerStatus);
+        timerClear=wordButton("Снять таймер сессии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::clearSessionTimer);
+        add(info,timerClear);timerClear.setVisibility(View.GONE);timerCountdown.setVisibility(View.GONE);timerStatus.setVisibility(View.GONE);
+        add(body,info);gap(body,10);
+        LinearLayout wake=box(color(R.color.sw_surface),20);
+        alarmEntry=new Part(color(R.color.sw_surface),14,this::alarmDialog);alarmEntry.setGravity(Gravity.CENTER_VERTICAL);pad(alarmEntry,0,6);
+        LinearLayout label=col();add(label,tx("Мягкий будильник",16,color(R.color.sw_on_surface),true));
+        alarmLabel=tx("",13,color(R.color.sw_muted),false);add(label,alarmLabel);weight(alarmEntry,label,WR);gap(alarmEntry,8);
+        TextView go=tx("›",24,color(R.color.sw_secondary),true);alarmEntry.addView(go);asButton(alarmEntry,"Настроить будильник");add(wake,alarmEntry);
+        alarmCancel=wordButton("Отменить будильник",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::cancelAlarmFromTimers);alarmCancel.setVisibility(View.GONE);add(wake,alarmCancel);add(body,wake);gap(body,5);
+        add(body,tx("Для важного подъёма поставь запасной будильник в системных «Часах».",13,color(R.color.sw_muted),false));gap(body,16);
+        add(body,tx("Таймеры и сценарии",18,color(R.color.sw_on_surface),true));gap(body,6);
+        LinearLayout list=box(color(R.color.sw_surface),20);pad(list,7,5);
+        sleepTimerRow=timerRow("Таймер сна","Звук плавно стихнет",ui.getInt("sleepMinutes",30)+" мин","timer",this::sleepDialog);
+        pomoTimerRow=timerRow("Pomodoro","Работа и отдых по циклу",ui.getInt("work",25)+" / "+ui.getInt("break",5)+" мин","timer",this::pomoDialog);
+        Part scenarios=timerRow("Сценарии","7 готовых последовательностей","","mix",this::scenarioPicker);
+        sessionActions.add(sleepTimerRow);sessionActions.add(pomoTimerRow);sessionActions.add(scenarios);
+        add(list,sleepTimerRow);add(list,pomoTimerRow);add(list,scenarios);add(body,list);gap(body,8);
+        add(body,tx("Таймеры и сценарии заменяют друг друга. Будильник независим. Отсчёт идёт только во время воспроизведения.",13,color(R.color.sw_muted),false));
     }
-    private void toolCard(String title,String desc,String action,Runnable r){LinearLayout item=box(color(R.color.sw_surface),20);add(item,tx(title,20,color(R.color.sw_on_surface),true));gap(item,4);add(item,tx(desc,14,color(R.color.sw_muted),false));gap(item,10);Part b=wordButton(action,color(R.color.sw_surface_high),color(R.color.sw_on_surface),r);sessionActions.add(b);add(item,b);add(body,item);gap(body,9);}
+    private final class TimerRow extends Part{
+        final String title,subtitle;
+        final TextView subtitleView,valueView;
+        TimerRow(String title,String subtitle,String value,String icon,Runnable action){
+            super(color(R.color.sw_surface),14,action);this.title=title;this.subtitle=subtitle;
+            setGravity(Gravity.CENTER_VERTICAL);pad(this,9,10);
+            addView(new Glyph(MainActivity.this,icon,color(R.color.sw_secondary)),lp(22,22));gap(this,10);
+            LinearLayout words=col();add(words,tx(title,16,color(R.color.sw_on_surface),true));
+            subtitleView=tx(subtitle,13,color(R.color.sw_muted),false);add(words,subtitleView);weight(this,words,WR);
+            boolean stack=getResources().getConfiguration().screenWidthDp<360||getResources().getConfiguration().fontScale>1.3f;
+            valueView=stack?null:tx("",13,color(R.color.sw_secondary),true);
+            if(valueView!=null){gap(this,8);addView(valueView,lp(WR,WR));}
+            gap(this,8);addView(tx("›",22,color(R.color.sw_muted),false),lp(WR,WR));asButton(this,title);showValue(value);
+        }
+        void showValue(String value){
+            text(subtitleView,subtitle+(valueView==null&&!value.isEmpty()?" · "+value:""));
+            if(valueView!=null){text(valueView,value);valueView.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);}
+            String label=title+". "+subtitle+(value.isEmpty()?"":". "+value);
+            if(!label.contentEquals(getContentDescription()))setContentDescription(label);
+        }
+    }
+    private TimerRow timerRow(String title,String subtitle,String value,String icon,Runnable action){return new TimerRow(title,subtitle,value,icon,action);}
+    private SessionTimerPresentation timerPresentation(PlaybackService.State s){
+        return s==null?SessionTimerPresentation.from(false,false,false,false,false,false,false,0,false,null,0,null,null,0,0):
+            SessionTimerPresentation.from(true,s.playing,s.loading,s.night,s.nightSettling,s.waking,s.dawning,s.sleepRemainingMs,s.pomodoro,s.phase,s.phaseRemainingMs,s.scenario==null?null:s.scenario.label,s.scenarioPhase,s.scenarioRemainingMs,s.wakeRemainingMs);
+    }
+    private void clearSessionTimer(){
+        if(service==null)return;
+        SessionTimerPresentation.Kind kind=timerPresentation(service.snapshot()).kind;
+        if(kind==SessionTimerPresentation.Kind.NIGHT)service.pause();
+        else if(kind==SessionTimerPresentation.Kind.SCENARIO)service.cancelScenario();
+        else if(kind==SessionTimerPresentation.Kind.SLEEP||kind==SessionTimerPresentation.Kind.POMODORO)service.clearTimers();
+        refresh();
+    }
+    private void cancelAlarmFromTimers(){
+        if(AlarmScheduler.nextAt(this)<=0){alarmChanged();return;}
+        AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");
+    }
+    private void refreshTimerPage(SessionTimerPresentation timer,long alarm,String alarmText){
+        if(timerLabel==null)return;
+        text(timerLabel,timer.title);text(timerCountdown,timer.countdown);timerCountdown.setVisibility(timer.hasCountdown()?View.VISIBLE:View.GONE);
+        String status=timer.phase.isEmpty()?timer.status:timer.phase+" · "+timer.status; text(timerStatus,status);timerStatus.setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
+        text((TextView)timerClear.getChildAt(0),timer.clearLabel());if(!timer.clearLabel().contentEquals(timerClear.getContentDescription()))timerClear.setContentDescription(timer.clearLabel());timerClear.setVisibility(timer.canClear()?View.VISIBLE:View.GONE);
+        sleepTimerRow.showValue(ui.getInt("sleepMinutes",30)+" мин");pomoTimerRow.showValue(ui.getInt("work",25)+" / "+ui.getInt("break",5)+" мин");
+        text(alarmLabel,alarmText);String label=(alarm>0?"Изменить будильник":"Настроить будильник")+". "+alarmText;
+        if(!label.contentEquals(alarmEntry.getContentDescription()))alarmEntry.setContentDescription(label);
+        alarmCancel.setVisibility(alarm>0?View.VISIBLE:View.GONE);
+    }
     private void withService(Runnable act){if(service==null){toast("Проигрыватель ещё подключается");return;}act.run();refresh();}
     private int index(){return sceneIndex(service==null?null:service.snapshot().scene);}
     private int sceneIndex(String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return i;return 0;}
@@ -811,7 +933,6 @@ public final class MainActivity extends Activity {
     private long nextAlarm(){long now=SystemClock.elapsedRealtime();if(now-checkedAlarmAt>=10_000L||(cachedAlarmAt>0&&cachedAlarmAt<=System.currentTimeMillis())){cachedAlarmAt=AlarmScheduler.nextAt(this);checkedAlarmAt=now;}return cachedAlarmAt;}
     private void alarmChanged(){checkedAlarmAt=-10_000L;refresh();}
     private String alarmClock(long t){return new SimpleDateFormat("d MMM, HH:mm",new Locale("ru","RU")).format(new Date(t));}
-    private String duration(long ms){long s=(Math.max(0,ms)+999)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     private void refresh(){
         PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
         if(s!=null&&optIn.granted&&optIn.consume(walk(s),s.mixRevision,hasStepPermission())){
@@ -824,11 +945,14 @@ public final class MainActivity extends Activity {
         }
         refreshActivityProfile(s);refreshSleepProfile(s);
         for(View action:sessionActions)action.setEnabled(s!=null&&!s.waking);
-        if(autoButton!=null){autoButton.setEnabled(s!=null&&!s.waking);String label=s!=null&&s.smartAuto?"Авто · вкл.":"Авто";
-            text((TextView)autoButton.getChildAt(0),label);if(!label.contentEquals(autoButton.getContentDescription()))autoButton.setContentDescription(label);}
+        if(autoButton!=null){
+            autoButton.setEnabled(s!=null&&!s.waking);String label=s!=null&&s.smartAuto?"Авто · вкл.":"Авто";
+            if(autoButton instanceof SceneEntry)((SceneEntry)autoButton).hint(s!=null&&s.smartAuto?"Включён автоматический выбор":"Выбор сцены по расписанию");
+            if(!label.contentEquals(autoButton.getContentDescription()))autoButton.setContentDescription(label);
+        }
         if(whyAuto!=null){boolean show=s!=null&&s.smartAuto;whyAuto.setVisibility(show?View.VISIBLE:View.GONE);if(show)text(whyAuto,"Почему эта сцена: "+s.autoReason);}
         if(bookmark!=null){boolean favorite=s!=null&&favorites.contains(s.scene);bookmark.setSelected(favorite);bookmark.setEnabled(s!=null&&!s.waking);
-            String label=(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[s==null?0:sceneIndex(s.scene)];
+            String label=s==null?"Избранное недоступно":(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[sceneIndex(s.scene)];
             if(!label.contentEquals(bookmark.getContentDescription()))bookmark.setContentDescription(label);
             ((Glyph)bookmark.getChildAt(0)).change(favorite?"saved-fill":"saved",color(favorite?R.color.sw_secondary:R.color.sw_on_surface));}
         if(immersion!=null){
@@ -841,12 +965,18 @@ public final class MainActivity extends Activity {
                     ?(playing?"Потяни фигуру за край и отпусти. Она вернётся на место.":"Пауза. Потяни любую фигуру и отпусти.")
                     :playing?"Потяни узор и отпусти. Коснись, чтобы создать складку.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
         }
-        int n=s==null?-1:sceneIndex(s.scene);String timer=s==null?"Проигрыватель ещё подключается":"Без таймера";
-        if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
-        if(s!=null&&s.scenario!=null)timer=s.scenario.label+" · "+s.scenarioPhase+" · "+duration(s.scenarioRemainingMs)+(playing?"":" · пауза");
-        if(art!=null){if(s!=null)art.update(n,playing&&visible&&immersion==null&&pages.isEmpty());text(sceneName,s==null?"Подключение…":NAMES[n]);text(sceneSub,s==null?"Проигрыватель ещё подключается":LINES[n]);text(sceneNo,s==null?"—":String.format(Locale.ROOT,"%02d  /  %02d",n+1,IDS.length));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
+        int n=s==null?-1:sceneIndex(s.scene);SessionTimerPresentation timerView=timerPresentation(s);String timer=timerView.summary();
+        if(art!=null){
+            if(s!=null)art.update(n,playing&&visible&&immersion==null&&pages.isEmpty());art.setAlpha(s==null?.45f:1f);
+            text(sceneName,s==null?"Сцена":NAMES[n]);text(sceneSub,s==null?"Подключаем проигрыватель…":LINES[n]);
+        }
         if(modeParts[0]!=null)for(Part part:modeParts)part.setEnabled(s!=null&&!s.waking);
-        if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<IDS.length;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
+        int selected=s==null?-2:n;
+        if(modeParts[0]!=null&&selectedColor!=selected){
+            for(int i=0;i<IDS.length;i++){boolean on=i==selected;int co=color(on?R.color.sw_on_accent:R.color.sw_muted);
+                modeParts[i].setBackground(surface(color(on?R.color.sw_secondary:R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}
+            selectedColor=selected;
+        }
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         if(tab==1&&mixerSceneLabel!=null){text(mixerSceneLabel,s==null?"Подключение…":NAMES[n]);saveMixerButton.setEnabled(s!=null);}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
@@ -878,26 +1008,21 @@ public final class MainActivity extends Activity {
             if(exact&&s!=null)balanceMixer.showLevels(s.levels[MixProfile.WHITE_NOISE],s.levels[MixProfile.OCEAN],s.levels[MixProfile.SLEEP_MUSIC],s.levels[MixProfile.WAKE_MUSIC],s.mixRevision);
             else balanceMixer.setEditingEnabled(false);
         }
-        if(s!=null&&s.night)timer=(s.nightSettling?"Подготовка ко сну":"Ночной фон")+" · до рассвета "+duration(s.sleepRemainingMs);
-        if(s!=null&&s.waking)timer=(s.dawning?"Рассвет · до сигнала ":"Пробуждение · до тишины ")+duration(s.wakeRemainingMs);
         long alarm=nextAlarm();boolean mutedMaster=s!=null&&s.masterVolume==0f;
         String issue=alarm==0?AlarmScheduler.finalIssue(this):"";
-        text(alarmLabel,alarm>0?"Сигнал: "+alarmClock(alarm)+(AlarmScheduler.hasDawn(this)?" · рассвет с "+alarmClock(alarm-AlarmTime.LEAD):"")+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":". Проверь системное разрешение перед сном."):
-            issue.isEmpty()?"Нет предстоящего будильника":"Последний будильник: "+issue);
-        if(timerLabel!=null)text(timerLabel,timer);
+        String alarmText=alarm>0?"Сигнал: "+alarmClock(alarm)+(AlarmScheduler.hasDawn(this)?" · рассвет с "+alarmClock(alarm-AlarmTime.LEAD):"")+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":!AlarmScheduler.canSchedule(this)?". Нужно разрешение Android":""):
+                !issue.isEmpty()?"Последний будильник: "+issue:AlarmScheduler.canSchedule(this)?"Не установлен":"Нужно разрешение Android";
+        refreshTimerPage(timerView,alarm,alarmText);
         if(sessionStatus!=null){String st="";if(alarm>0)st="План сигнала "+alarmClock(alarm)+(mutedMaster?" (без звука)":"");text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(playPart!=null){
-            String action=loading?"Отмена":playing?"Пауза":"Слушать";
-            text(playText,action);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));
-            playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");
-            playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);
-            text(transportTitle,s==null?"Подключение…":s.waking?(s.dawning?"Рассвет":"Пробуждение"):NAMES[n]);
-            String status=s==null?"Проигрыватель ещё подключается":loading?"Подготовка звука":playing?"Играет":s.engaged?"Пауза":"Остановлено";
-            if(s!=null&&!timer.equals("Без таймера"))status+=" · "+timer;
-            if(mutedMaster)status+=" · Общая громкость 0%";
-            text(transportStatus,status);
-            String error=s==null?"":s.error;boolean hasError=error!=null&&!error.isEmpty();
-            transportErrors.setVisibility(hasError?View.VISIBLE:View.GONE);text(errorText,hasError?error:"");retryPart.setVisibility(hasError&&!playing&&!loading?View.VISIBLE:View.GONE);
+            TransportPresentation transport=TransportPresentation.from(s!=null,playing,loading,s!=null&&s.engaged,
+                    s!=null&&s.waking,s!=null&&s.dawning,mutedMaster,s==null?"":NAMES[n],timer,s==null?"":s.error);
+            text(playText,transport.action);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));
+            if(!transport.accessibleAction.contentEquals(playPart.getContentDescription()))playPart.setContentDescription(transport.accessibleAction);
+            playPart.setEnabled(transport.enabled);playPart.setAlpha(transport.enabled?1:.6f);stopPart.setEnabled(transport.enabled);stopPart.setAlpha(transport.enabled?1:.6f);
+            text(transportTitle,transport.title);text(transportStatus,transport.status);
+            transportErrors.setVisibility(transport.error.isEmpty()?View.GONE:View.VISIBLE);text(errorText,transport.error);
+            retryPart.setVisibility(transport.retry?View.VISIBLE:View.GONE);
         }
         restorePagesWhenReady();
         if(!pages.isEmpty()){
@@ -910,18 +1035,48 @@ public final class MainActivity extends Activity {
     private LinearLayout fields(){LinearLayout f=col();pad(f,23,12);return f;}
     private ScrollView scrollForm(View form){ScrollView sc=new ScrollView(this);sc.addView(form);return sc;}
     private NumberPicker picker(int min,int max,int value){NumberPicker p=new NumberPicker(this);p.setMinValue(min);p.setMaxValue(max);p.setValue(Math.max(min,Math.min(max,value)));p.setWrapSelectorWheel(false);return p;}
+    private boolean canEditTimer(){return service!=null&&!service.snapshot().waking;}
+    private EditText minuteField(LinearLayout container,Bundle draft,String key,String label,int fallback,int min,int max){
+        add(container,tx(label+" ("+min+"–"+max+")",15,color(R.color.sw_on_surface),true));
+        EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field.setText(draft.getString(key,Integer.toString(fallback)));field.setContentDescription(label);field.setMinimumHeight(d(56));add(container,field);
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){draft.putString(key,s.toString());}
+            public void afterTextChanged(android.text.Editable s){}
+        });return field;
+    }
+    private int validatedMinutes(EditText field,int min,int max){
+        try{int value=Integer.parseInt(field.getText().toString().trim());if(value>=min&&value<=max)return value;}catch(NumberFormatException ignored){}
+        field.setError("Введите число от "+min+" до "+max);field.requestFocus();return -1;
+    }
+    private void timerEditorActions(LinearLayout content,Bundle draft,String title,Runnable confirm){
+        gap(content,14);Part action=wordButton(title,color(R.color.sw_primary),color(R.color.sw_on_accent),()->{if(pageDraft()==draft&&canEditTimer())confirm.run();});
+        add(content,action);gap(content,8);add(content,wordButton("Отмена",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
+        action.setEnabled(canEditTimer());pageRefresh(()->action.setEnabled(canEditTimer()));
+    }
     private void sleepDialog(){
-        if(service==null||service.snapshot().waking)return;
-        LinearLayout f=fields();add(f,tx("Минуты до остановки",15,color(R.color.sw_muted),false));NumberPicker p=picker(5,120,ui.getInt("sleepMinutes",30));p.setContentDescription("Длительность таймера сна в минутах");f.addView(p,lp(FULL,130));
-        add(f,tx("Отсчёт идёт, пока играет звук.",13,color(R.color.sw_muted),false));
-        dialog("Таймер сна").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,b)->withService(()->{if(service.snapshot().waking)return;p.clearFocus();int m=p.getValue();service.setSleepTimer(m);ui.edit().putInt("sleepMinutes",m).apply();toast("Сон через "+m+" мин воспроизведения");})).show();
+        if(!canEditTimer())return;
+        showPage("sleepTimer","Таймер сна",new Bundle(),this::buildSleepEditor);
+    }
+    private void buildSleepEditor(LinearLayout content,Bundle draft){
+        EditText field=minuteField(content,draft,"minutes","Длительность таймера сна в минутах",ui.getInt("sleepMinutes",30),5,120);
+        add(content,tx("Отсчёт идёт, пока играет звук. В конце звук плавно стихнет. Установка не запускает воспроизведение.",14,color(R.color.sw_muted),false));
+        timerEditorActions(content,draft,"Установить таймер сна",()->{
+            int m=validatedMinutes(field,5,120);if(m<0)return;service.setSleepTimer(m);ui.edit().putInt("sleepMinutes",m).apply();closePage();refresh();
+        });
     }
     private void pomoDialog(){
-        if(service==null||service.snapshot().waking)return;
-        LinearLayout f=fields(),r=row(),w=col(),b=col();add(w,tx("Работа, мин",15,color(R.color.sw_on_surface),true));add(b,tx("Отдых, мин",15,color(R.color.sw_on_surface),true));
-        NumberPicker wp=picker(1,120,ui.getInt("work",25)),bp=picker(1,60,ui.getInt("break",5));wp.setContentDescription("Минуты работы");bp.setContentDescription("Минуты отдыха");w.addView(wp,lp(FULL,128));b.addView(bp,lp(FULL,128));weight(r,w,WR);gap(r,12);weight(r,b,WR);add(f,r);
-        add(f,tx("Цикл повторяется до остановки. Если звук на паузе, нажми «Слушать».",13,color(R.color.sw_muted),false));
-        dialog("Цикл Pomodoro").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",(a,z)->withService(()->{if(service.snapshot().waking)return;wp.clearFocus();bp.clearFocus();int wm=wp.getValue(),bm=bp.getValue();service.setPomodoro(wm,bm);ui.edit().putInt("work",wm).putInt("break",bm).apply();toast("Pomodoro: "+wm+" / "+bm+" мин");})).show();
+        if(!canEditTimer())return;
+        showPage("pomodoroTimer","Pomodoro",new Bundle(),this::buildPomoEditor);
+    }
+    private void buildPomoEditor(LinearLayout content,Bundle draft){
+        EditText work=minuteField(content,draft,"work","Минуты работы",ui.getInt("work",25),1,120);gap(content,10);
+        EditText rest=minuteField(content,draft,"rest","Минуты отдыха",ui.getInt("break",5),1,60);
+        add(content,tx("Работа включает «Фокус», отдых — «Отдых». Цикл повторяется до остановки. Если звук на паузе, нажми «Слушать».",14,color(R.color.sw_muted),false));
+        timerEditorActions(content,draft,"Установить Pomodoro",()->{
+            int wm=validatedMinutes(work,1,120);if(wm<0)return;int bm=validatedMinutes(rest,1,60);if(bm<0)return;
+            service.setPomodoro(wm,bm);ui.edit().putInt("work",wm).putInt("break",bm).apply();closePage();refresh();
+        });
     }
     private void alarmDialog(){
         if(!AlarmScheduler.canSchedule(this)){
@@ -1022,23 +1177,30 @@ public final class MainActivity extends Activity {
         sheet.show();
     }
     private void scenarioPicker(){
-        if(service==null||service.snapshot().waking)return;
-        ScenarioPlan[] plans=ScenarioPlan.values();String[] labels=new String[plans.length];
-        for(int i=0;i<plans.length;i++)labels[i]=plans[i].label+" · "+plans[i].defaultMinutes+" мин";
-        AlertDialog.Builder list=dialog("Сценарии").setItems(labels,(a,i)->scenarioDialog(plans[i])).setNegativeButton("Закрыть",null);
-        if(service.snapshot().scenario!=null)list.setNeutralButton("Снять сценарий",(a,i)->withService(()->{if(!service.snapshot().waking)service.cancelScenario();}));
-        list.show();
+        if(!canEditTimer())return;
+        showPage("scenarioList","Сценарии",new Bundle(),this::buildScenarioList);
+    }
+    private void buildScenarioList(LinearLayout content,Bundle draft){
+        add(content,tx("Выбери готовую последовательность. Длительность можно изменить перед запуском.",14,color(R.color.sw_muted),false));gap(content,10);
+        LinearLayout list=box(color(R.color.sw_surface),20);pad(list,7,5);List<Part> entries=new ArrayList<>();
+        for(ScenarioPlan plan:ScenarioPlan.values()){
+            Part entry=timerRow(plan.label,NAMES[sceneIndex(plan.scene)],plan.defaultMinutes+" мин","timer",()->scenarioDialog(plan));entries.add(entry);add(list,entry);
+        }
+        add(content,list);gap(content,10);Part cancel=wordButton("Снять сценарий",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
+            if(canEditTimer()&&service.snapshot().scenario!=null){service.cancelScenario();refresh();}
+        });add(content,cancel);
+        Runnable update=()->{boolean ready=canEditTimer();for(Part entry:entries)entry.setEnabled(ready);cancel.setVisibility(ready&&service.snapshot().scenario!=null?View.VISIBLE:View.GONE);};
+        update.run();pageRefresh(update);
     }
     private void scenarioDialog(ScenarioPlan plan){
-        if(service==null||service.snapshot().waking)return;
-        LinearLayout form=fields();add(form,tx("Сколько минут слушать?",17,color(R.color.sw_on_surface),true));
-        NumberPicker minutes=picker(1,120,plan.defaultMinutes);minutes.setContentDescription("Длительность сценария в минутах");
-        form.addView(minutes,lp(FULL,130));
-        add(form,tx("Сценарий заменит таймер сессии. Пауза остановит отсчёт, а в конце звук плавно стихнет.",14,color(R.color.sw_muted),false));
-        dialog(plan.label).setView(scrollForm(form)).setNegativeButton("Отмена",null).setPositiveButton("Начать",(a,i)->withService(()->{
-            if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}
-            minutes.clearFocus();service.setScenario(plan,minutes.getValue());service.play();
-        })).show();
+        if(!canEditTimer())return;
+        Bundle draft=new Bundle();draft.putString("plan",plan.name());showPage("scenarioEditor",plan.label,draft,this::buildScenarioEditor);
+    }
+    private void buildScenarioEditor(LinearLayout content,Bundle draft){
+        ScenarioPlan plan=ScenarioPlan.valueOf(draft.getString("plan",""));
+        EditText field=minuteField(content,draft,"minutes","Длительность сценария в минутах",plan.defaultMinutes,1,120);
+        add(content,tx("Сценарий заменит таймер сессии и ночной фон, но не будильник. Пауза остановит отсчёт, а в конце звук плавно стихнет.",14,color(R.color.sw_muted),false));
+        timerEditorActions(content,draft,"Начать сценарий",()->{int minutes=validatedMinutes(field,1,120);if(minutes<0)return;service.setScenario(plan,minutes);service.play();closePage();refresh();});
     }
     private String clockMinute(int value){return String.format(Locale.ROOT,"%02d:%02d",value/60,value%60);}
     private Part timeField(String label,int[] schedule,int i){

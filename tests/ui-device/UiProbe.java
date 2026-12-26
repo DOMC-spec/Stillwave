@@ -45,8 +45,16 @@ public final class UiProbe extends Instrumentation {
                 }
             });
             awaitService();
+            checkTransportShell();
             idle(()->{
                 require(button("Моя коллекция").isShown(),"Collection shortcut missing");
+                View firstRoute=button("Погружение");int routeY=-1;
+                for(String label:new String[]{"Погружение","Моя коллекция","Авто","Сценарии"}){
+                    View route=button(label);int[] pos=position(route);
+                    require(route.getHeight()>=dp(48)&&route.isClickable()&&route.isEnabled(),"Destination is not a full accessible action: "+label);
+                    require(pos[0]==position(firstRoute)[0]&&route.getWidth()==firstRoute.getWidth()&&pos[1]>routeY,"Destination rows do not share the compact column: "+label);
+                    routeY=pos[1];
+                }
                 require(firstSlider(activity.getWindow().getDecorView())==null,"Advanced layer controls leaked onto home");
                 boolean previouslySaved=find(activity.getWindow().getDecorView(),"Убрать из избранного: Фокус",false)!=null;
                 String add="В избранное: Фокус", remove="Убрать из избранного: Фокус";
@@ -111,7 +119,7 @@ public final class UiProbe extends Instrumentation {
             idle(()->{
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
             });
-            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, context-aware XY + 2 native ranges and old four-lane balance, system colors and M3 handle.\n");
+            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, fixed single transport on 3 tabs before/after scroll without playback, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, context-aware XY + 2 native ranges and old four-lane balance, system colors and M3 handle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable cause){
             Bundle result=new Bundle();result.putString("stream","\nFAIL: "+cause+"\n");
@@ -136,6 +144,45 @@ public final class UiProbe extends Instrumentation {
     private void change(SeekBar slider,int target){
         Bundle args=new Bundle();args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target);
         require(slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args),"Accessible range ignored "+target);
+    }
+    private void checkTransportShell(){
+        for(String tab:new String[]{"Сцена","Микшер","Таймеры"}){
+            idle(()->tap(tab));
+            idle(()->{
+                checkTransportControls();
+                View body=firstVisibleScroll(activity.getWindow().getDecorView());
+                require(body instanceof android.widget.ScrollView,"Scrollable main body absent on "+tab);
+                android.widget.ScrollView scroll=(android.widget.ScrollView)body;
+                scroll.scrollTo(0,scroll.getChildAt(0).getHeight());
+            });
+            idle(this::checkTransportControls);
+        }
+        idle(()->tap("Сцена"));
+        idle(()->{View v=firstVisibleScroll(activity.getWindow().getDecorView());if(v!=null)v.scrollTo(0,0);});
+    }
+    private void checkTransportControls(){
+        View tree=activity.getWindow().getDecorView();String stop="Остановить звук и сбросить таймер";
+        require(visibleCount(tree,"Слушать")==1&&visibleCount(tree,stop)==1,
+                "Expected one play/stop pair on active tab; navigation must not play audio");
+        for(String action:new String[]{"Слушать",stop}){
+            View control=button(action);android.graphics.Rect visible=new android.graphics.Rect();
+            require(control.isEnabled()&&control.getGlobalVisibleRect(visible)&&visible.height()>=dp(48),
+                    "Fixed transport clipped or disabled: "+action);
+        }
+    }
+    private int visibleCount(View v,String label){
+        if(!v.isShown())return 0;
+        int n=v.getContentDescription()!=null&&label.contentEquals(v.getContentDescription())?1:0;
+        if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++)n+=visibleCount(group.getChildAt(i),label);}
+        return n;
+    }
+    private View firstVisibleScroll(View v){
+        if(!v.isShown())return null;
+        if(v instanceof android.widget.ScrollView)return v;
+        if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){
+            View child=firstVisibleScroll(group.getChildAt(i));if(child!=null)return child;
+        }}
+        return null;
     }
     private void checkActivityProfile(){
         idle(()->tap("Микшер"));

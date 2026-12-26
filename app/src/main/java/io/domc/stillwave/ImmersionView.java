@@ -23,6 +23,7 @@ final class ImmersionView extends View {
     private final ResonanceField field=new ResonanceField();
     private ImmersionStyle style=ImmersionStyle.CLOTH;
     private static final String OLD_DESCRIPTION="Узор погружения. Потяни его во время воспроизведения. После отпускания он плавно вернётся в центр. Нажатие создаёт складку.";
+    private static final String PRINT_DESCRIPTION="Печатный ритм. Потяни орбиты во время воспроизведения. После отпускания узор плавно вернётся, а касание создаст локальное движение.";
     private static final String FIELD_DESCRIPTION="Резонанс. Потяни любую фигуру за край, чтобы повернуть её. Отпусти, и она упруго вернётся. Коснись фона для волны.";
     private final int slop,doubleSlop;
     private long firstTap=-1,downAt;
@@ -32,6 +33,7 @@ final class ImmersionView extends View {
     private long nextFrame;
     private boolean active=true,covered,attached,aggregateVisible,playing,frameQueued,dragged;
     private int pointer=-1;
+    private int printL,printT,printR,printB;
     private float downX,downY,originX,originY,clickX=.5f,clickY=.5f;
     private final Runnable frame=()->{
         if(!frameQueued)return;
@@ -65,12 +67,16 @@ final class ImmersionView extends View {
     void setStyle(ImmersionStyle next){
         if(style==next)return;
         cancelGesture();field.resetPhysics();springClock.update(0,false,false,false,false);style=next;art.printed(next==ImmersionStyle.PRINT);
-        setContentDescription(isResonance()?FIELD_DESCRIPTION:OLD_DESCRIPTION);reconcile(true);
+        setContentDescription(isResonance()?FIELD_DESCRIPTION:style==ImmersionStyle.PRINT?PRINT_DESCRIPTION:OLD_DESCRIPTION);reconcile(true);
     }
     void resonancePalette(int bg,int violet,int rose,int peach,int mid,int deep,int mauve){
-        field.palette(bg,violet,rose,peach,mid,deep,mauve);if(isResonance())invalidate();
+        field.palette(bg,violet,rose,peach,mid,deep,mauve);
+        art.printPalette(bg,violet,rose,peach,mid,deep,mauve);if(isResonance()||style==ImmersionStyle.PRINT)invalidate();
     }
     void resonanceInsets(int l,int t,int r,int b){
+        if(printL!=l||printT!=t||printR!=r||printB!=b){
+            printL=l;printT=t;printR=r;printB=b;if(style==ImmersionStyle.PRINT)invalidate();
+        }
         if(field.insets(l,t,r,b)&&isResonance()){
             cancelGesture();springClock.update(0,false,false,false,false);
             if(!motion.running())stopQueue();
@@ -127,7 +133,7 @@ final class ImmersionView extends View {
     }
     @Override public boolean onTouchEvent(MotionEvent e){
         if(isResonance())return fieldTouch(e);
-        if(!eligible()||!motion.running()){cancelGesture();return false;}
+        if(!eligible()||!motion.running()||(style==ImmersionStyle.PRINT&&!audible(source.get()))){cancelGesture();return false;}
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP){
             cancelGesture();return true;
@@ -206,7 +212,7 @@ final class ImmersionView extends View {
             }
             clickX=clickY=.5f;return true;
         }
-        if(!eligible()||!motion.running())return false;
+        if(!eligible()||!motion.running()||(style==ImmersionStyle.PRINT&&!audible(source.get())))return false;
         super.performClick();
         art.aim(0,0);art.ripple(clickX,clickY);
         clickX=clickY=.5f;invalidate();return true;
@@ -265,7 +271,10 @@ final class ImmersionView extends View {
         ink.canvas=canvas;
         try{
             if(isResonance())field.draw(ink,px,py);
-            else{canvas.scale(unit,unit);art.draw(ink,px/unit,py/unit,motion.seconds());}
+            else{
+                if(style==ImmersionStyle.PRINT)art.printInsets(printL/unit,printT/unit,printR/unit,printB/unit);
+                canvas.scale(unit,unit);art.draw(ink,px/unit,py/unit,motion.seconds());
+            }
         }finally{
             ink.canvas=null;canvas.restoreToCount(saved);
         }
