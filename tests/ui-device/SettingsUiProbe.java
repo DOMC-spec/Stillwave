@@ -35,14 +35,14 @@ public final class SettingsUiProbe extends Instrumentation {
                 require(!toggle().isChecked(),"Collection enabled by default");
                 require(findText(activity.getWindow().getDecorView(),"Всего: 1 мин"),"Incorrect persisted total");
                 require(findText(activity.getWindow().getDecorView(),"Пробуждение"),"Wake total absent");
-                tap("Считать время прослушивания");require(toggle().isChecked(),"Cannot opt in");
-                tap("Считать время прослушивания");require(!toggle().isChecked(),"Cannot opt out");
+                changeListeningToggle(true);
+                changeListeningToggle(false);
                 require(findText(activity.getWindow().getDecorView(),"Всего: 1 мин"),"Opt-out lost totals");
                 tap("Очистить статистику");
             });
-            confirm("Отмена");
+            confirm("Очистить статистику?","Отмена");
             idle(()->{require(findText(activity.getWindow().getDecorView(),"Всего: 1 мин"),"Cancel cleared totals");tap("Очистить статистику");});
-            confirm("Очистить");
+            confirm("Очистить статистику?","Очистить");
             idle(()->{
                 require(findText(activity.getWindow().getDecorView(),"Всего: 0 с"),"Clear did not reset");
                 require(VALID.equals(mixes.getString("Проба",null)),"Clear changed saved mixes");
@@ -67,6 +67,12 @@ public final class SettingsUiProbe extends Instrumentation {
         return null;
     }
     private android.widget.Switch toggle(){View v=visible("Считать время прослушивания");require(v instanceof android.widget.Switch,"Statistics toggle missing");return (android.widget.Switch)v;}
+    private void changeListeningToggle(boolean expected){
+        android.widget.Switch control=toggle();
+        require(control.isEnabled()&&control.isClickable()&&control.isChecked()!=expected,"Statistics toggle unavailable or unexpected initial state");
+        control.performClick();
+        require(toggle().isChecked()==expected,"Statistics toggle did not transition to desired state");
+    }
     private boolean findText(View view,String expected){return findText(view,expected,false);}
     private boolean findTextContaining(View view,String expected){return findText(view,expected,true);}
     private boolean findText(View view,String expected,boolean contains){
@@ -83,14 +89,19 @@ public final class SettingsUiProbe extends Instrumentation {
         do{idle(()->{View v=visible(description);ready[0]=v!=null&&v.isEnabled();});if(ready[0])return;SystemClock.sleep(80);}while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Action did not become available: "+description);
     }
-    private void confirm(String label){
+    private void confirm(String title,String label){
         long end=SystemClock.uptimeMillis()+4000;
-        do{AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();if(root!=null)
+        do{AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();if(root!=null&&dialogTitle(root,title))
             for(AccessibilityNodeInfo button:root.findAccessibilityNodeInfosByText(label))
-                if(label.contentEquals(button.getText()==null?"":button.getText())&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
+                if(button.getText()!=null&&label.equalsIgnoreCase(button.getText().toString())&&button.isVisibleToUser()&&button.isEnabled()&&button.isClickable()&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Confirmation not found: "+label);
+    }
+    private boolean dialogTitle(AccessibilityNodeInfo root,String title){
+        for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(title))
+            if(node.getText()!=null&&title.equalsIgnoreCase(node.getText().toString())&&node.isVisibleToUser())return true;
+        return false;
     }
     private static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
 }

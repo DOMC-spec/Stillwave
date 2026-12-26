@@ -308,7 +308,8 @@ public final class UiProbe extends Instrumentation {
             RadioButton a=profile("Классический"),b=profile("Глубокий");
             require(a.isEnabled()&&b.isEnabled()&&a.isChecked()!=b.isChecked(),"No unique enabled choice");
             original[0]=b.isChecked();
-            require((original[0]?a:b).performClick(),"Profile not clickable");
+            (original[0]?a:b).performClick();
+            require(profile("Глубокий").isChecked()!=original[0]&&profile("Классический").isChecked()==original[0],"Profile selection did not change");
         });
         try{
             idle(()->{tap("Сцена");tap("Микшер");});
@@ -321,14 +322,26 @@ public final class UiProbe extends Instrumentation {
         }
     }
     private void chooseMode(String name){
-        idle(()->tap("Настройки"));clickInDialog(name);clickInDialog("Готово");
+        idle(()->tap("Настройки"));
+        idle(()->{
+            require(button("Назад").isShown(),"Settings is not a full page");
+            String detailed="Подробный — все уровни отдельно",balance="Баланс — двумерный регулятор";
+            View chosen=find(activity.getWindow().getDecorView(),name,true);
+            View other=find(activity.getWindow().getDecorView(),name.equals(balance)?detailed:balance,true);
+            require(chosen instanceof RadioButton&&other instanceof RadioButton&&chosen.isShown()&&chosen.isEnabled(),"Settings mixer choice unavailable: "+name);
+            ((RadioButton)chosen).performClick();
+            require(((RadioButton)chosen).isChecked()&&!((RadioButton)other).isChecked(),"Settings mixer radio choice did not change: "+name);
+            require(activity.getSharedPreferences("ui_v1",Context.MODE_PRIVATE).getBoolean("mixer_layout_v2",false)==name.equals(balance),"Settings mixer choice not persisted");
+        });
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        idle(()->require(button("Микшер").isShown()&&button(name.startsWith("Баланс")?"Баланс":"Подробный").isSelected(),"Native Back did not restore selected mixer"));
     }
     private void requireCheckedDialog(String text){
         long end=SystemClock.uptimeMillis()+4000;
         do{
             AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
             if(root!=null)for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(text))
-                if(node.getText()!=null&&text.contentEquals(node.getText())&&node.isChecked())return;
+                if(node.getText()!=null&&text.equalsIgnoreCase(node.getText().toString())&&node.isVisibleToUser()&&node.isCheckable()&&node.isChecked())return;
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Dialog did not remember "+text);
@@ -337,14 +350,19 @@ public final class UiProbe extends Instrumentation {
         long end=SystemClock.uptimeMillis()+4000;
         do{
             AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-            if(root!=null){
+            if(root!=null&&dialogTitle(root,"Вид погружения")){
                 for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(text)){
-                    if(node.getText()!=null&&text.contentEquals(node.getText())&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
+                    if(node.getText()!=null&&text.equalsIgnoreCase(node.getText().toString())&&node.isVisibleToUser()&&node.isEnabled()&&node.isClickable()&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
                 }
             }
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Dialog choice not clickable: "+text);
+    }
+    private boolean dialogTitle(AccessibilityNodeInfo root,String title){
+        for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(title))
+            if(node.getText()!=null&&title.equalsIgnoreCase(node.getText().toString())&&node.isVisibleToUser())return true;
+        return false;
     }
     private void checkSceneBalance(){
         View tree=activity.getWindow().getDecorView(),field=prefix(tree,"Поле баланса сцены.",false);

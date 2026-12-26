@@ -45,7 +45,7 @@ public final class CollectionUiProbe extends Instrumentation {
                 require(field.getError()!=null,"Blank name accepted");
                 field.setText(" Проба ");tap("Сохранить микс");
             });
-            confirm("Отмена");
+            confirm("Заменить микс?","Отмена");
             idle(()->{
                 require(" Проба ".contentEquals(input().getText()),"Cancel lost draft");
                 require(VALID.equals(mixes.getString("Проба",null)),"Cancel changed stored mix");
@@ -58,9 +58,9 @@ public final class CollectionUiProbe extends Instrumentation {
             });
             idle(()->tap("Повреждён · Запись повреждена"));
             idle(()->tap("Удалить микс"));
-            confirm("Отмена");
+            confirm("Удалить микс?","Отмена");
             idle(()->{require(mixes.getInt("Повреждён",0)==42,"Cancelled deletion removed corrupt entry");tap("Удалить микс");});
-            confirm("Удалить");
+            confirm("Удалить микс?","Удалить");
             idle(()->{
                 require(!mixes.contains("Повреждён"),"Corrupt entry not deleted");
                 require(visible("Проба · Отдых")!=null,"Delete did not restore management");
@@ -97,14 +97,19 @@ public final class CollectionUiProbe extends Instrumentation {
         do{idle(()->{View v=visible(description);ready[0]=v!=null&&v.isEnabled();});if(ready[0])return;SystemClock.sleep(80);}while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Action did not become available: "+description);
     }
-    private void confirm(String label){
+    private void confirm(String title,String label){
         long end=SystemClock.uptimeMillis()+4000;
-        do{AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();if(root!=null)
+        do{AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();if(root!=null&&dialogTitle(root,title))
             for(AccessibilityNodeInfo button:root.findAccessibilityNodeInfosByText(label))
-                if(label.contentEquals(button.getText()==null?"":button.getText())&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
+                if(button.getText()!=null&&label.equalsIgnoreCase(button.getText().toString())&&button.isVisibleToUser()&&button.isEnabled()&&button.isClickable()&&button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
             SystemClock.sleep(60);
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Confirmation not found: "+label);
+    }
+    private boolean dialogTitle(AccessibilityNodeInfo root,String title){
+        for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(title))
+            if(node.getText()!=null&&title.equalsIgnoreCase(node.getText().toString())&&node.isVisibleToUser())return true;
+        return false;
     }
     private static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
 }
