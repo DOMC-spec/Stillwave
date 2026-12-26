@@ -74,7 +74,7 @@ public final class PlaybackService extends Service {
         public final long scenarioRemainingMs;
         public final boolean smartAuto,autoLight,autoMovement,autoLightAvailable;
         public final int bedtimeMinute,wakeMinute;
-        public final boolean playing,loading,adaptive,pomodoro,waking,dawning,night,nightSettling,sharedAudio,deepSleep;
+        public final boolean playing,loading,engaged,adaptive,pomodoro,waking,dawning,night,nightSettling,sharedAudio,deepSleep;
         public final float masterVolume,rhythm,walkBpm,effectiveBpm;
         public final boolean lofi,walkSync,stepAvailable,walking;
         public final float[] levels,baseLevels;
@@ -84,7 +84,7 @@ public final class PlaybackService extends Service {
             scenario=s.scenario.plan();scenarioPhase=s.scenario.phase(n);scenarioRemainingMs=s.scenario.remaining(n);
             smartAuto=s.smartAuto;autoLight=s.autoLight;autoMovement=s.autoMovement;autoLightAvailable=s.light.available();
             bedtimeMinute=s.bedtimeMinute;wakeMinute=s.wakeMinute;autoReason=s.autoReason;
-            scene=s.profile.scene; phase=s.timer.phase(n);error=s.error;playing=s.playing;loading=s.loading||s.gate.pending();
+            scene=s.profile.scene; phase=s.timer.phase(n);error=s.error;playing=s.playing;loading=s.loading||s.gate.pending();engaged=s.engaged;
             adaptive=s.profile.adaptive;pomodoro=s.timer.isPomodoro();levels=s.profile.levels(hour());baseLevels=s.profile.baseLevels();
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
