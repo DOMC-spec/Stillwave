@@ -46,6 +46,7 @@ public final class UiProbe extends Instrumentation {
             });
             awaitService();
             checkTransportShell();
+            checkNativeBackAndFocus();
             idle(()->{
                 require(button("Моя коллекция").isShown(),"Collection shortcut missing");
                 View firstRoute=button("Погружение");int routeY=-1;
@@ -119,7 +120,7 @@ public final class UiProbe extends Instrumentation {
             idle(()->{
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
             });
-            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, fixed single transport on 3 tabs before/after scroll without playback, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, context-aware XY + 2 native ranges and old four-lane balance, system colors and M3 handle.\n");
+            Bundle result=new Bundle();result.putString("stream","\nPASS: "+captions+" centered captions, native Back from Mixer/Timers and secondary routes, keyboard return focus, fixed single transport on 3 tabs before/after scroll without playback, immersive entry/exit, Focus/Walk/Sleep choice without play, Walk manual range, independent styles, grouped/active scopes with 18 unchanged ranges, context-aware XY + 2 native ranges and old four-lane balance, system colors and M3 handle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable cause){
             Bundle result=new Bundle();result.putString("stream","\nFAIL: "+cause+"\n");
@@ -144,6 +145,30 @@ public final class UiProbe extends Instrumentation {
     private void change(SeekBar slider,int target){
         Bundle args=new Bundle();args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target);
         require(slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args),"Accessible range ignored "+target);
+    }
+    private void checkNativeBackAndFocus(){
+        // Inject real Back key events through Instrumentation, not direct onBackPressed calls.
+        for(String tab:new String[]{"Микшер","Таймеры"}){
+            idle(()->tap(tab));
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            idle(()->{require(button("Погружение").isShown(),"Native Back did not return to Scene from "+tab);});
+        }
+        // Verify invoking row survives secondary route and restores native keyboard focus.
+        setInTouchMode(false);
+        View[] origin={null};
+        idle(()->{
+            origin[0]=button("Сценарии");
+            require(origin[0].requestFocus(),"Invoking row could not receive native keyboard focus");
+            require(origin[0].createAccessibilityNodeInfo().isClickable(),"Invoking row lacks native accessibility click action");
+            tap("Сценарии");
+        });
+        idle(()->require(button("Назад").isShown(),"Scenario editor did not open"));
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        idle(()->{
+            require(origin[0].isShown()&&origin[0].isFocused(),"Native route Back did not restore its invoking row");
+            require(button("Слушать").isEnabled(),"Back unexpectedly engaged playback");
+        });
+        setInTouchMode(true);
     }
     private void checkTransportShell(){
         for(String tab:new String[]{"Сцена","Микшер","Таймеры"}){
