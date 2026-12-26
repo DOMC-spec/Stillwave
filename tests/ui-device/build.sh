@@ -5,7 +5,7 @@ dir=$(cd -- "$(dirname -- "$0")" && pwd)
 sdk=${ANDROID_HOME:?Set ANDROID_HOME}; key=${STILLWAVE_DEBUG_KEYSTORE:?Use the same debug keystore as the app}
 target=${1:-io.domc.stillwave.beta}; out=${2:?Supply the absolute output test APK path}
 probe=${3:-UiProbe}
-[[ "$probe" = UiProbe || "$probe" = TimerUiProbe ]] || exit 2
+[[ "$probe" = UiProbe || "$probe" = TimerUiProbe || "$probe" = AlarmUiProbe ]] || exit 2
 [[ $target =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]] || exit 2
 bt="$sdk/build-tools/35.0.0"; platform="$sdk/platforms/android-35/android.jar"
 w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
