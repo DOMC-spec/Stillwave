@@ -67,8 +67,8 @@ public final class CollectionUiProbe extends Instrumentation {
                 tap("Назад");
             });
             idle(()->tap("Слушать микс · Проба"));
-            await("Пауза");
-            idle(()->tap("Стоп"));
+            await("Поставить на паузу");
+            idle(()->tap("Остановить звук и сбросить таймер"));
             Bundle status=new Bundle();status.putString("result","Collection route checks passed");finish(Activity.RESULT_OK,status);
         }catch(Throwable failure){Bundle status=new Bundle();status.putString("result",failure.toString());finish(Activity.RESULT_CANCELED,status);}
     }
