@@ -3,7 +3,8 @@ src=Path(__file__).parent/'stubs'
 data={
 'android.content.Context': 'public android.content.res.Resources getResources(){return new android.content.res.Resources();} public int getColor(int i){return i;}',
 'android.content.SharedPreferences': None,
-'android.content.res.Resources':'public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();}',
+'android.content.res.Configuration':'public int screenWidthDp=393; public float fontScale=1f;',
+'android.content.res.Resources':'public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();} public Configuration getConfiguration(){return new Configuration();}',
 'android.util.DisplayMetrics':'public float density=1;',
 'android.content.res.ColorStateList':'public static ColorStateList valueOf(int c){return new ColorStateList();}',
 'android.graphics.Paint':'public static final int ANTI_ALIAS_FLAG=1;public Paint(int f){} public enum Style{STROKE,FILL} public void setColor(int c){} public void setStyle(Style s){} public void setAlpha(int a){} public void setStrokeWidth(float w){}',

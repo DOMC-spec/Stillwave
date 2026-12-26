@@ -20,7 +20,7 @@ public final class FourWayProbe{
   public static void main(String[] args){
     State state=new State();state.show();List<SeekBar> sl=new ArrayList<>();List<View> pads=new ArrayList<>();find(state.v,sl,pads);
     check(pads.size()==1,"missing accessible balance field");View pad=pads.get(0);
-    pad.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null);pads.clear();find(state.v,sl,pads);
+    pad.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null);pads.clear();sl.clear();find(state.v,sl,pads);
     check(sl.size()==4&&state.calls==0,"opening made a write / missing exact channels");
     Random r=new Random(5305771);int stale=0,edited=0;
     for(int i=0;i<2048;i++){

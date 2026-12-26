@@ -29,7 +29,7 @@ public class UiHost {
     State s=new State();s.gains=new float[]{.15f,.35f,.48f,.19f};s.refresh();
     for(int i=0;i<100;i++)s.refresh();ck(s.edits==0,"refresh mutated");
     read(s,"Белый шум","15%");read(s,"Океан","35%");read(s,"Музыка сцены","48%");read(s,"Музыка пробуждения","19%");
-    ck(sliders(s).isEmpty(),"precision controls not collapsed");ck(pad(s).performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null),"A11y open");
+    ck(sliders(s).size()==4,"precision controls not visible in explicitly opened exact balance");ck(pad(s).performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null),"A11y jump to exact controls");
     List<SeekBar> sliders=sliders(s);ck(sliders.size()==4&&s.edits==0,"four controls without write");
     String[] names={"Белый шум","Океан","Музыка сцены · генератор","Музыка пробуждения · генератор"};
     int[] start={15,35,48,19};

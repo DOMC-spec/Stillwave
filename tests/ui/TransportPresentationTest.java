@@ -22,6 +22,17 @@ public final class TransportPresentationTest {
         same(true,error.retry);same("Ошибка",error.error);
         same(false,render(true,true,false,true,false,false,false,"Без таймера","Ошибка").retry);
         same(false,render(true,false,true,true,false,false,false,"Без таймера","Ошибка").retry);
-        System.out.println("TransportPresentation: 20 assertions passed");
+        same(TransportPresentation.Command.DISABLED,unknown.command);
+        same(TransportPresentation.Command.CANCEL,loading.command);
+        same(TransportPresentation.Command.PAUSE,dawn.command);
+        same(TransportPresentation.Command.PLAY,error.command);
+        same(false,TransportPresentation.Command.PAUSE.matches(true,false,false));
+        same(false,TransportPresentation.Command.CANCEL.matches(true,true,false));
+        same(false,TransportPresentation.Command.PLAY.matches(true,false,true));
+        same(false,TransportPresentation.Command.PLAY.matches(false,false,false));
+        same(true,TransportPresentation.Command.PAUSE.matches(true,true,false));
+        same(true,TransportPresentation.Command.CANCEL.matches(true,false,true));
+        same(true,TransportPresentation.Command.PLAY.matches(true,false,false));
+        System.out.println("TransportPresentation: 31 assertions passed");
     }
 }

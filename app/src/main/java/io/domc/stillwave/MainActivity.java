@@ -40,7 +40,12 @@ public final class MainActivity extends Activity {
     private AlertDialog appearanceDialog;
     private TextView immersionHint;private long gestureHintUntil;private boolean immersionWasPlaying;
     private int priorSystemUi,priorBarsBehavior,restoreBars;
-    private android.window.OnBackInvokedCallback immersiveBack;
+    private android.window.OnBackInvokedCallback routeBack;
+    private View routeInvoker;
+    private Boolean restoredInvokerAccessibility;
+    private TransportPresentation.Command renderedTransport=TransportPresentation.Command.DISABLED;
+    private PlaybackService renderedTransportService;
+    private boolean renderedDawning,renderedRetry;
     private Part immersionEntry;
     private LinearLayout root,body,nav; private ScrollView scroll;
     private TextView timerCountdown,timerStatus;
@@ -79,15 +84,15 @@ public final class MainActivity extends Activity {
     private SharedPreferences mixes,ui;
     private interface PageBuilder { void render(LinearLayout content,Bundle draft); }
     private final class PageFrame {
-        final String key; final Bundle draft; final LinearLayout surface; final ScrollView scroller; final View returnFocus;
+        final String key; final Bundle draft; final LinearLayout surface; final ScrollView scroller; final View returnFocus; final boolean returnAccessibility;
         Runnable refresh;
-        PageFrame(String key,Bundle draft,LinearLayout surface,ScrollView scroller,View returnFocus){
-            this.key=key;this.draft=draft;this.surface=surface;this.scroller=scroller;this.returnFocus=returnFocus;
+        PageFrame(String key,Bundle draft,LinearLayout surface,ScrollView scroller,View returnFocus,boolean returnAccessibility){
+            this.key=key;this.draft=draft;this.surface=surface;this.scroller=scroller;this.returnFocus=returnFocus;this.returnAccessibility=returnAccessibility;
         }
     }
     private final ArrayList<PageFrame> pages=new ArrayList<>();
     private ArrayList<Bundle> pendingPages;private Bundle pendingRootFocus;
-    private android.window.OnBackInvokedCallback pageBack;
+
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
     /** Retain the application-context binding across rotation, not an Activity or any View. */
     private static final class SessionBinding implements ServiceConnection {
@@ -135,9 +140,27 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){resumed=false;if(immersion!=null)immersion.setActive(false);super.onPause();}
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();if(transportConfirm!=null)transportConfirm.dismiss();removePageBack();removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();if(transportConfirm!=null)transportConfirm.dismiss();removeRouteBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);savePages(out);}
-    @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(!pages.isEmpty())closePage();else if(tab!=0)go(0);else super.onBackPressed();}
+    @Override public void onBackPressed(){if(!handleRouteBack())super.onBackPressed();}
+    private boolean handleRouteBack(){
+        if(immersion!=null)closeImmersion();else if(!pages.isEmpty())closePage();else if(tab!=0)go(0);else return false;
+        return true;
+    }
+    private void updateRouteBack(){
+        if(Build.VERSION.SDK_INT<33)return;
+        if(immersion!=null||!pages.isEmpty()||tab!=0){
+            if(routeBack==null){routeBack=()->handleRouteBack();getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,routeBack);}
+        }else removeRouteBack();
+    }
+    private void removeRouteBack(){if(Build.VERSION.SDK_INT>=33&&routeBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(routeBack);routeBack=null;}}
+    private boolean accessibilityFocused(View view){return view!=null&&view.isShown()&&view.createAccessibilityNodeInfo().isAccessibilityFocused();}
+    private void returnTo(View view,boolean accessibility){
+        if(view!=null&&view.isAttachedToWindow()&&view.isShown()&&view.isEnabled()){
+            view.requestFocus();
+            if(accessibility)view.post(()->{if(view.isShown())view.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null);});
+        }
+    }
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
     private int paletteSignature(){
@@ -167,7 +190,7 @@ public final class MainActivity extends Activity {
     private TextView eyebrow(String s){TextView t=tx(s,11,color(R.color.sw_secondary),true);t.setLetterSpacing(.10f);return t;}
     private void text(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);}
     private class Part extends LinearLayout{
-        Part(int color,int radius,Runnable run){super(MainActivity.this);setGravity(Gravity.CENTER);setMinimumHeight(d(48));setBackground(surface(color,radius));setClickable(true);setFocusable(true);setOnClickListener(v->run.run());setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);}
+        Part(int color,int radius,Runnable run){super(MainActivity.this);setGravity(Gravity.CENTER);setMinimumHeight(d(48));setBackground(surface(color,radius));setClickable(true);setFocusable(true);setOnClickListener(v->{View previous=routeInvoker;routeInvoker=v;try{run.run();}finally{routeInvoker=previous;}});setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);}
         @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
     }
     private final class ScenePart extends Part {
@@ -194,7 +217,8 @@ public final class MainActivity extends Activity {
         if(draft==null)draft=new Bundle();
         if(!pages.isEmpty()&&pages.get(pages.size()-1).key.equals(key))return;
         View origin=pages.isEmpty()?root:pages.get(pages.size()-1).surface;
-        View focus=origin.findFocus();
+        View focus=routeInvoker!=null?routeInvoker:origin.findFocus();
+        boolean accessibility=restoredInvokerAccessibility!=null?restoredInvokerAccessibility:accessibilityFocused(focus);
         LinearLayout surface=col();surface.setBackgroundColor(color(R.color.sw_background));
         surface.setOnApplyWindowInsetsListener((v,i)->{
             if(Build.VERSION.SDK_INT>=30){
@@ -210,25 +234,25 @@ public final class MainActivity extends Activity {
         LinearLayout wrap=col();wrap.setGravity(Gravity.CENTER_HORIZONTAL);scroller.addView(wrap);LinearLayout content=col();pad(content,16,12);
         wrap.addView(content,lp(getResources().getConfiguration().screenWidthDp>600?600:FULL,WR));
         origin.setVisibility(View.GONE);stage.addView(surface,new FrameLayout.LayoutParams(FULL,FULL));surface.requestApplyInsets();
-        PageFrame frame=new PageFrame(key,draft,surface,scroller,focus);pages.add(frame);
-        if(Build.VERSION.SDK_INT>=33&&pageBack==null){pageBack=this::closePage;getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,pageBack);}
+        PageFrame frame=new PageFrame(key,draft,surface,scroller,focus,accessibility);pages.add(frame);
+        updateRouteBack();
         surface.setFocusableInTouchMode(true);surface.requestFocus();builder.render(content,draft);
+        if(accessibility)heading.post(()->{if(heading.isShown())heading.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null);});
     }
     private Bundle pageDraft(){return pages.isEmpty()?null:pages.get(pages.size()-1).draft;}
     private void pageRefresh(Runnable refresh){if(!pages.isEmpty())pages.get(pages.size()-1).refresh=refresh;}
-    private void removePageBack(){if(Build.VERSION.SDK_INT>=33&&pageBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pageBack);pageBack=null;}}
     private void closePage(){
         if(pages.isEmpty())return;
         PageFrame closed=pages.remove(pages.size()-1);
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(closed.surface.getWindowToken(),0);
         stage.removeView(closed.surface);
         View destination=pages.isEmpty()?root:pages.get(pages.size()-1).surface;destination.setVisibility(View.VISIBLE);destination.requestApplyInsets();
-        if(closed.returnFocus!=null&&closed.returnFocus.isAttachedToWindow())closed.returnFocus.requestFocus();
-        if(pages.isEmpty())removePageBack();
+        returnTo(closed.returnFocus,closed.returnAccessibility);
+        updateRouteBack();
         refresh();
     }
     private void closePages(){while(!pages.isEmpty())closePage();}
-    private Bundle describeFocus(View container,View focus){
+    private Bundle describeFocus(View container,View focus,boolean accessibility){
         if(focus==null)return null;
         ArrayList<Integer> reversed=new ArrayList<>();View v=focus;
         while(v!=container){
@@ -236,30 +260,58 @@ public final class MainActivity extends Activity {
             ViewGroup group=(ViewGroup)v.getParent();reversed.add(group.indexOfChild(v));v=group;
         }
         int[] path=new int[reversed.size()];for(int i=0;i<path.length;i++)path[i]=reversed.get(path.length-1-i);
-        Bundle result=new Bundle();result.putIntArray("path",path);result.putString("type",focus.getClass().getName());
+        Bundle result=new Bundle();result.putBoolean("accessibility",accessibility);result.putIntArray("path",path);result.putString("type",focus.getClass().getName());
         if(focus.getContentDescription()!=null)result.putString("description",focus.getContentDescription().toString());
         if(focus instanceof EditText){EditText field=(EditText)focus;result.putInt("selectionStart",field.getSelectionStart());result.putInt("selectionEnd",field.getSelectionEnd());}
         return result;
     }
-    private void restoreFocus(View container,Bundle saved){
-        if(saved==null)return;int[] path=saved.getIntArray("path");if(path==null)return;View v=container;
-        for(int i:path){if(!(v instanceof ViewGroup)||i<0||i>=((ViewGroup)v).getChildCount())return;v=((ViewGroup)v).getChildAt(i);}
-        String description=v.getContentDescription()==null?null:v.getContentDescription().toString();
-        if(!v.getClass().getName().equals(saved.getString("type"))||!Objects.equals(description,saved.getString("description")))return;
-        if(!v.isShown()||!v.isEnabled()||!v.requestFocus())return;
+    private View locateFocus(View container,Bundle saved){
+        if(saved==null)return null;int[] path=saved.getIntArray("path");if(path==null)return null;View v=container;
+        for(int i:path){if(!(v instanceof ViewGroup)||i<0||i>=((ViewGroup)v).getChildCount()){v=null;break;}v=((ViewGroup)v).getChildAt(i);}
+        if(matchesFocus(v,saved))return v;
+        // Responsive rows can be reparented on rotation. Only recover a unique semantic target.
+        if(saved.getString("description")==null)return null;
+        ArrayList<View> matches=new ArrayList<>();collectFocusTargets(container,saved,matches);
+        return matches.size()==1?matches.get(0):null;
+    }
+    private boolean matchesFocus(View v,Bundle saved){
+        return v!=null&&v.getClass().getName().equals(saved.getString("type"))&&Objects.equals(v.getContentDescription()==null?null:v.getContentDescription().toString(),saved.getString("description"));
+    }
+    private void collectFocusTargets(View v,Bundle saved,ArrayList<View> matches){
+        if(matchesFocus(v,saved))matches.add(v);
+        if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++)collectFocusTargets(group.getChildAt(i),saved,matches);}
+    }
+    private View restoreFocus(View container,Bundle saved,boolean apply){
+        View v=locateFocus(container,saved);if(v==null||!apply)return v;
+        returnTo(v,saved.getBoolean("accessibility"));
         if(v instanceof EditText){EditText field=(EditText)v;int start=saved.getInt("selectionStart",-1),end=saved.getInt("selectionEnd",-1);
             if(start>=0&&end>=0&&start<=field.length()&&end<=field.length())field.setSelection(start,end);}
+        return v;
+    }
+    private View focusedTarget(View container){
+        if(accessibilityFocused(container))return container;
+        if(container instanceof ViewGroup){ViewGroup group=(ViewGroup)container;for(int i=0;i<group.getChildCount();i++){
+            View found=accessibilityTarget(group.getChildAt(i));if(found!=null)return found;
+        }}
+        return container.findFocus();
+    }
+    private View accessibilityTarget(View v){
+        if(accessibilityFocused(v))return v;
+        if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){
+            View found=accessibilityTarget(group.getChildAt(i));if(found!=null)return found;
+        }}return null;
     }
     private void savePages(Bundle out){
         ArrayList<Bundle> saved=new ArrayList<>();
         if(pendingPages!=null){saved.addAll(pendingPages);out.putBundle("pageRootFocus",pendingRootFocus);}
         else{
-            out.putBundle("pageRootFocus",describeFocus(root,pages.isEmpty()?root.findFocus():pages.get(0).returnFocus));
+            View rootTarget=pages.isEmpty()?focusedTarget(root):pages.get(0).returnFocus;
+            out.putBundle("pageRootFocus",describeFocus(root,rootTarget,pages.isEmpty()?accessibilityFocused(rootTarget):pages.get(0).returnAccessibility));
             for(int i=0;i<pages.size();i++){
                 PageFrame frame=pages.get(i);Bundle entry=new Bundle();entry.putString("key",frame.key);
                 entry.putBundle("draft",new Bundle(frame.draft));entry.putInt("scroll",frame.scroller.getScrollY());
-                View focus=i+1<pages.size()?pages.get(i+1).returnFocus:frame.surface.findFocus();
-                entry.putBundle("focus",describeFocus(frame.surface,focus));saved.add(entry);
+                View focus=i+1<pages.size()?pages.get(i+1).returnFocus:focusedTarget(frame.surface);
+                entry.putBundle("focus",describeFocus(frame.surface,focus,i+1<pages.size()?pages.get(i+1).returnAccessibility:accessibilityFocused(focus)));saved.add(entry);
             }
         }
         out.putParcelableArrayList("pages",saved);
@@ -267,14 +319,18 @@ public final class MainActivity extends Activity {
     private void restorePagesWhenReady(){
         if(service==null||pendingPages==null)return;
         ArrayList<Bundle> saved=pendingPages;Bundle rootFocus=pendingRootFocus;pendingPages=null;pendingRootFocus=null;
-        restoreFocus(root,rootFocus);
+        View origin=root;Bundle originFocus=rootFocus;
         for(Bundle entry:saved){
             String key=entry.getString("key");if(key==null)break;
-            int depth=pages.size();restorePage(key,entry.getBundle("draft"));if(pages.size()==depth)break;
+            int depth=pages.size();
+            routeInvoker=restoreFocus(origin,originFocus,false);restoredInvokerAccessibility=originFocus==null?null:originFocus.getBoolean("accessibility");
+            try{restorePage(key,entry.getBundle("draft"));}finally{routeInvoker=null;restoredInvokerAccessibility=null;}
+            if(pages.size()==depth)break;
             PageFrame frame=pages.get(pages.size()-1);
             frame.scroller.post(()->frame.scroller.scrollTo(0,entry.getInt("scroll")));
-            restoreFocus(frame.surface,entry.getBundle("focus"));
+            origin=frame.surface;originFocus=entry.getBundle("focus");
         }
+        restoreFocus(origin,originFocus,true);
     }
     private void restorePage(String key,Bundle draft){
         switch(key){
@@ -327,7 +383,7 @@ public final class MainActivity extends Activity {
             p.addView(indicator,lp(60,32));gap(p,4);caption(p,ns[i],co,selected);
             p.setSelected(selected);asButton(p,ns[i]);weight(nav,p,WR);if(i+1<ns.length)gap(nav,5);
         }
-        add(root,nav);refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
+        add(root,nav);updateRouteBack();refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
     }
     /** One accessible destination: the title, supporting text and icon are a single hit target. */
     private final class SceneEntry extends Part {
@@ -443,10 +499,7 @@ public final class MainActivity extends Activity {
         };
         controls.addOnLayoutChangeListener(keepReachable);exit.addOnLayoutChangeListener(keepReachable);appearance.addOnLayoutChangeListener(keepReachable);fieldHint.addOnLayoutChangeListener(keepReachable);
         immersionScreen.addView(controls,new FrameLayout.LayoutParams(FULL,FULL));stage.addView(immersionScreen,new FrameLayout.LayoutParams(FULL,FULL));
-        if(Build.VERSION.SDK_INT>=33){
-            immersiveBack=this::closeImmersion;
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,immersiveBack);
-        }
+        updateRouteBack();
         root.setVisibility(View.GONE);setImmersiveBars(true);controls.requestApplyInsets();exit.requestFocus();refresh();
     }
     private void immersionOptions(FrameLayout controls){
@@ -494,14 +547,9 @@ public final class MainActivity extends Activity {
     }
     private void closeImmersion(){
         if(immersion==null)return;
-        removeImmersiveBack();immersion.setActive(false);if(appearanceDialog!=null)appearanceDialog.dismiss();stage.removeView(immersionScreen);immersionScreen=null;immersion=null;immersionHint=null;
+        immersion.setActive(false);if(appearanceDialog!=null)appearanceDialog.dismiss();stage.removeView(immersionScreen);immersionScreen=null;immersion=null;immersionHint=null;
         setImmersiveBars(false);root.setVisibility(View.VISIBLE);root.requestApplyInsets();
-        if(immersionEntry!=null)immersionEntry.requestFocus();refresh();
-    }
-    private void removeImmersiveBack(){
-        if(Build.VERSION.SDK_INT>=33&&immersiveBack!=null){
-            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(immersiveBack);immersiveBack=null;
-        }
+        updateRouteBack();if(immersionEntry!=null)immersionEntry.requestFocus();refresh();
     }
     private void setImmersiveBars(boolean open){
         Window w=getWindow();
@@ -540,7 +588,7 @@ public final class MainActivity extends Activity {
         };
         errorScroll.addView(errorText);add(transportErrors,errorScroll);
         retryPart=wordButton("Повторить воспроизведение",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
-            if(service!=null){PlaybackService.State fresh=service.snapshot();if(!fresh.loading&&!fresh.playing&&fresh.error!=null&&!fresh.error.isEmpty())transportAction(false);}
+            if(renderedRetry&&service==renderedTransportService&&service!=null){PlaybackService.State fresh=service.snapshot();if(!fresh.loading&&!fresh.playing&&fresh.error!=null&&!fresh.error.isEmpty())transportAction(false);else refresh();}
         });add(transportErrors,retryPart);gap(transportErrors,4);add(footer,transportErrors);
         boolean stacked=getResources().getConfiguration().fontScale>1.3f||getResources().getConfiguration().screenWidthDp<365;
         LinearLayout line=stacked?col():row(),words=col();
@@ -554,8 +602,9 @@ public final class MainActivity extends Activity {
         add(footer,line);add(into,footer);
     }
     private void transportAction(boolean stop){
-        if(service==null)return;
-        final PlaybackService expected=service;PlaybackService.State before=expected.snapshot();
+        if(service==null||service!=renderedTransportService){refresh();return;}
+        final PlaybackService expected=service;final TransportPresentation.Command command=renderedTransport;PlaybackService.State before=expected.snapshot();
+        if(renderedDawning!=before.dawning||!command.matches(true,before.playing,before.loading)){refresh();return;}
         if(before.dawning&&(stop||before.playing||before.loading)){
             if(transportConfirm!=null&&transportConfirm.isShowing())return;
             final long alarm=AlarmScheduler.nextAt(this);
@@ -564,16 +613,17 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("Назад",null).setPositiveButton("Отменить будильник",(d,w)->{
                         if(service==expected){
                             PlaybackService.State fresh=expected.snapshot();
-                            if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop);
+                            if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop,command);
                         }
                     }).create();
             transportConfirm.setOnDismissListener(d->transportConfirm=null);transportConfirm.show();return;
         }
-        runTransport(expected,stop);
+        runTransport(expected,stop,command);
     }
-    private void runTransport(PlaybackService expected,boolean stop){
-        if(service!=expected)return;PlaybackService.State fresh=expected.snapshot();
-        if(stop)expected.stopPlayback();else if(fresh.playing||fresh.loading)expected.pause();else expected.play();
+    private void runTransport(PlaybackService expected,boolean stop,TransportPresentation.Command command){
+        if(service!=expected){refresh();return;}PlaybackService.State fresh=expected.snapshot();
+        if(!command.matches(true,fresh.playing,fresh.loading)){refresh();return;}
+        if(stop)expected.stopPlayback();else if(command==TransportPresentation.Command.PLAY)expected.play();else expected.pause();
         refresh();
     }
     private void heading(String label,String title,String desc){add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,12);}
@@ -967,7 +1017,7 @@ public final class MainActivity extends Activity {
             immersionHint.setVisibility(hint?View.VISIBLE:View.GONE);
             if(hint)text(immersionHint,loading?"Готовим звук…":immersion.isResonance()
                     ?(playing?"Потяни фигуру за край и отпусти. Она вернётся на место.":"Пауза. Потяни любую фигуру и отпусти.")
-                    :playing?"Потяни узор и отпусти. Коснись, чтобы создать складку.":"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
+                    :playing?(immersionStyle()==ImmersionStyle.PRINT?"Потяни орбиты или коснись, чтобы сдвинуть узор":"Потяни узор и отпусти. Коснись, чтобы создать складку."):"Пауза. Включи звук на экране сцены, чтобы оживить узор.");
         }
         int n=s==null?-1:sceneIndex(s.scene);SessionTimerPresentation timerView=timerPresentation(s);String timer=timerView.summary();
         if(art!=null){
@@ -1021,6 +1071,7 @@ public final class MainActivity extends Activity {
         if(playPart!=null){
             TransportPresentation transport=TransportPresentation.from(s!=null,playing,loading,s!=null&&s.engaged,
                     s!=null&&s.waking,s!=null&&s.dawning,mutedMaster,s==null?"":NAMES[n],timer,s==null?"":s.error);
+            renderedTransport=transport.command;renderedTransportService=service;renderedDawning=s!=null&&s.dawning;renderedRetry=transport.retry;
             text(playText,transport.action);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));
             if(!transport.accessibleAction.contentEquals(playPart.getContentDescription()))playPart.setContentDescription(transport.accessibleAction);
             playPart.setEnabled(transport.enabled);playPart.setAlpha(transport.enabled?1:.6f);stopPart.setEnabled(transport.enabled);stopPart.setAlpha(transport.enabled?1:.6f);

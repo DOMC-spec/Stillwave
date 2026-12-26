@@ -6,7 +6,7 @@ trap 'rm -rf -- "$o"' EXIT
 cp "$here/stubs.py" "$o/"
 python3 "$o/stubs.py"
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$o/classes" $(find "$o/stubs" -name '*.java') \
- "$root/app/src/main/java/io/domc/stillwave/SceneBalanceView.java" "$here/SceneBalanceHost.java"
+ "$root/app/src/main/java/io/domc/stillwave/"{SceneBalanceView,BalancePadLayout,BalancePresentation}.java "$here/SceneBalanceHost.java"
 java -cp "$o/classes" io.domc.stillwave.SceneBalanceHost
 
 # Real service and MixerEngine with deterministic Android framework boundaries.
