@@ -275,6 +275,10 @@ public final class MainActivity extends Activity {
     }
     private void restorePage(String key,Bundle draft){
         switch(key){
+            case "collection": showCollection();break;
+            case "mixManage": collectionDialog();break;
+            case "mixDetail": if(draft!=null)mixDetailPage(draft);break;
+            case "saveMix": if(draft!=null)saveMixPage(draft);break;
             // SW-UX route owners: insert your unique key(s) here. Never apply draft on restoration.
             default: break;
         }
@@ -1041,47 +1045,131 @@ public final class MainActivity extends Activity {
         return (updated?"Время или часовой пояс изменились. Подтверди новый план ещё раз.\n":"")+plan
             +" После перезагрузки установи заново. Громкость медиа не меняется. Для важного подъёма используй и системные «Часы».";
     }
-    /** Quick starts don't copy or migrate the existing named-mix preference file. */
-    private void showCollection(){
-        List<String> rows=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
-        Runnable save=this::saveDialog,manage=this::collectionDialog;
-        for(String id:favorites.list()){
-            rows.add("Избранное · "+NAMES[sceneIndex(id)]);actions.add(()->withService(()->{
-                if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}
-                service.selectScene(id);service.play();
-            }));
-        }
-        Map<String,?> all=mixes.getAll();List<String> names=new ArrayList<>(all.keySet());
-        Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
-        for(String name:names){
-            MixPreset mix=MixPreset.parse(all.get(name));if(mix==null)continue;
-            rows.add("Мой микс · "+name);actions.add(()->withService(()->{
-                if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}
-                service.applyMix(mix.scene,mix.levels);service.play();
-            }));
-        }
-        rows.add("Сохранить текущий микс");actions.add(save);
-        if(!names.isEmpty()){rows.add("Управление миксами");actions.add(manage);}
-        AlertDialog.Builder list=dialog("Моя коллекция");
-        LinearLayout content=fields();
-        add(content,tx(favorites.list().isEmpty()&&names.isEmpty()?"Пока пусто. Добавь сцену закладкой на главном экране или сохрани свой микс.":"Нажми на избранную сцену или микс, чтобы слушать.",14,color(R.color.sw_muted),false));
-        // A virtualized list keeps a large existing collection cheap to open and fully scrollable.
-        ListView options=new ListView(this);options.setContentDescription("Избранные сцены и сохранённые миксы");
-        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows){
-            @Override public View getView(int position,View recycled,ViewGroup parent){
-                TextView label=recycled instanceof TextView?(TextView)recycled:tx("",16,color(R.color.sw_on_surface),false);
-                label.setText(getItem(position));label.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-                label.setMinHeight(d(52));pad(label,20,10);label.setLayoutParams(new AbsListView.LayoutParams(FULL,WR));
-                return label;
+    /** Quick plays and management use the existing on-device preferences, not another store. */
+    private void showCollection(){collectionPage(false);}
+    private void collectionDialog(){collectionPage(true);}
+    private void collectionPage(boolean manage){
+        showPage(manage?"mixManage":"collection",manage?"Мои миксы":"Моя коллекция",new Bundle(),(content,draft)->{
+            final class Rows implements Runnable{
+                Map<String,?> prior;
+                List<String> previousFavorites;
+                final List<View> playRows=new ArrayList<>();
+                Part save;
+                @Override public void run(){
+                    Map<String,?> all=mixes.getAll();List<String> fav=favorites.list();
+                    if(!all.equals(prior)||!fav.equals(previousFavorites)){
+                        prior=all;previousFavorites=fav;playRows.clear();content.removeAllViews();
+                        List<String> names=MixCollection.names(all);
+                        boolean valid=false;
+                        if(!manage&&!fav.isEmpty()){
+                            add(content,eyebrow("ИЗБРАННЫЕ СЦЕНЫ"));gap(content,8);
+                            LinearLayout group=collectionGroup();
+                            for(String id:fav){
+                                int index=sceneIndex(id);String name=NAMES[index];
+                                SceneEntry entry=new SceneEntry("play",name,"Слушать · "+LINES[index],()->playFavorite(id));
+                                entry.setContentDescription("Слушать · "+name);addCollectionRow(group,entry);playRows.add(entry);
+                            }
+                            add(content,group);gap(content,14);valid=true;
+                        }
+                        LinearLayout group=collectionGroup();
+                        for(String key:names){
+                            Object stored=all.get(key);MixPreset preset=MixPreset.parse(stored);
+                            if(!manage&&preset==null)continue;
+                            String label=preset==null?"Запись повреждена":NAMES[sceneIndex(preset.scene)];
+                            SceneEntry entry=new SceneEntry(manage?"mix":"play",key,manage?label:"Слушать · "+label,
+                                ()->{if(manage)mixDetail(key);else playSavedMix(key,stored,true);});
+                            entry.setContentDescription(manage?key+" · "+label:"Слушать микс · "+key);
+                            addCollectionRow(group,entry);if(!manage)playRows.add(entry);valid=true;
+                        }
+                        if(group.getChildCount()>0){
+                            if(!manage){add(content,eyebrow("МОИ МИКСЫ"));gap(content,8);}
+                            add(content,group);gap(content,14);
+                        }
+                        if(!valid){
+                            add(content,tx(manage?"Нет сохранённых миксов":"Коллекция пока пуста",20,color(R.color.sw_on_surface),true));gap(content,6);
+                            add(content,tx("Добавь сцену закладкой или сохрани настройки микшера.",14,color(R.color.sw_muted),false));gap(content,16);
+                        }
+                        LinearLayout tools=collectionGroup();
+                        save=new SceneEntry("saved","Сохранить текущий микс","Сцена и базовые уровни 18 дорожек",MainActivity.this::saveDialog);addCollectionRow(tools,save);
+                        if(!manage&&!all.isEmpty())addCollectionRow(tools,new SceneEntry("collection","Управление миксами","Загрузить без запуска или удалить",MainActivity.this::collectionDialog));
+                        add(content,tools);gap(content,14);
+                        if(!manage)add(content,tx("Избранная сцена или микс запускается одним нажатием. Миксы хранятся на устройстве.",14,color(R.color.sw_muted),false));
+                    }
+                    boolean ready=service!=null;
+                    for(View v:playRows)collectionEnabled(v,ready&&!service.snapshot().waking);
+                    if(save!=null)collectionEnabled(save,ready);
+                }
             }
-        };
-        options.addHeaderView(content,null,false);options.setAdapter(adapter);
-        AlertDialog sheet=list.setView(options).setNegativeButton("Закрыть",null).create();
-        options.setOnItemClickListener((parent,v,position,id)->{
-            int i=position-options.getHeaderViewsCount();if(i<0||i>=actions.size())return;
-            sheet.dismiss();actions.get(i).run();
+            Rows rows=new Rows();rows.run();pageRefresh(rows);
         });
-        sheet.show();
+    }
+    private LinearLayout collectionGroup(){
+        LinearLayout group=col();group.setBackground(shape(color(R.color.sw_surface),20));group.setClipToOutline(true);return group;
+    }
+    private void addCollectionRow(LinearLayout group,View row){
+        if(group.getChildCount()>0)sceneDivider(group);add(group,row);
+    }
+    private void collectionEnabled(View view,boolean enabled){view.setEnabled(enabled);view.setAlpha(enabled?1f:.6f);}
+    private boolean collectionPlaybackReady(){
+        if(service==null){toast("Проигрыватель ещё подключается");return false;}
+        if(service.snapshot().waking){toast("Сначала останови пробуждение");return false;}
+        return true;
+    }
+    private void playFavorite(String id){
+        if(!collectionPlaybackReady())return;
+        if(!favorites.contains(id)){toast("Сцена больше не в избранном");refresh();return;}
+        service.selectScene(id);service.play();go(0);
+    }
+    private void playSavedMix(String key,Object expected,boolean start){
+        if(!collectionPlaybackReady())return;
+        Map<String,?> latest=mixes.getAll();
+        if(!MixCollection.unchanged(latest,key,expected)){toast("Микс изменился. Выбери его снова.");refresh();return;}
+        MixPreset preset=MixPreset.parse(latest.get(key));
+        if(preset==null){toast("Запись повреждена");refresh();return;}
+        // applyMix preserves prior transport and handles guidance/timers. Only an explicit play starts it.
+        service.applyMix(preset.scene,preset.levels);
+        if(start)service.play();else toast("Загружено: "+key);
+        go(0);
+    }
+    private void mixDetail(String key){
+        Bundle draft=new Bundle();draft.putString("mixKey",key);mixDetailPage(draft);
+    }
+    private void mixDetailPage(Bundle draft){
+        String key=draft.getString("mixKey");if(key==null)return;
+        showPage("mixDetail",key,draft,(content,state)->{
+            final class Detail implements Runnable{
+                Object prior;boolean rendered,existed;
+                Part play,load;
+                @Override public void run(){
+                    Map<String,?> all=mixes.getAll();boolean exists=all.containsKey(key);Object value=all.get(key);
+                    if(!rendered||exists!=existed||!Objects.equals(value,prior)){
+                        rendered=true;existed=exists;prior=value;content.removeAllViews();play=load=null;
+                        if(!exists){add(content,tx("Микс не найден. Вернись к списку.",16,color(R.color.sw_muted),false));return;}
+                        MixPreset preset=MixPreset.parse(value);
+                        if(preset==null){
+                            add(content,tx("Запись повреждена. Её можно удалить.",16,color(R.color.sw_on_surface),false));gap(content,16);
+                        }else{
+                            add(content,tx("Сцена «"+NAMES[sceneIndex(preset.scene)]+"». Загрузка вернёт сохранённые уровни.",16,color(R.color.sw_on_surface),false));gap(content,16);
+                            play=wordButton("Слушать микс",color(R.color.sw_primary),color(R.color.sw_on_accent),()->playSavedMix(key,value,true));add(content,play);gap(content,8);
+                            load=wordButton("Загрузить без запуска",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->playSavedMix(key,value,false));add(content,load);gap(content,16);
+                        }
+                        add(content,wordButton("Удалить микс",color(R.color.sw_surface),color(R.color.sw_primary),()->confirmDeleteMix(key,value)));
+                    }
+                    boolean ready=service!=null&&!service.snapshot().waking;
+                    if(play!=null)collectionEnabled(play,ready);
+                    if(load!=null)collectionEnabled(load,ready);
+                }
+            }
+            Detail detail=new Detail();detail.run();pageRefresh(detail);
+        });
+    }
+    private void confirmDeleteMix(String key,Object expected){
+        if(!MixCollection.unchanged(mixes.getAll(),key,expected)){toast("Микс изменился. Проверь запись.");refresh();return;}
+        dialog("Удалить микс?").setMessage("Микс «"+key+"» исчезнет с этого устройства.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(a,b)->{
+                if(!MixCollection.unchanged(mixes.getAll(),key,expected)){toast("Микс изменился. Проверь запись.");refresh();return;}
+                mixes.edit().remove(key).apply();toast("Микс удалён");closePage();
+            }).show();
     }
     private void scenarioPicker(){
         if(service==null||service.snapshot().waking)return;
@@ -1161,22 +1249,47 @@ public final class MainActivity extends Activity {
     }
     private String listened(long ms){long sec=ms/1000;return sec<60?sec+" с":sec<3600?sec/60+" мин":sec/3600+" ч "+(sec/60)%60+" мин";}
     private void saveDialog(){
-        if(service==null){toast("Дождись подключения проигрывателя");return;}PlaybackService.State s=service.snapshot();String value=MixPreset.encode(s.scene,s.baseLevels);
-        LinearLayout f=fields();EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});input.setHint("Например, «Дождь у окна»");input.setContentDescription("Название микса");add(f,input);
-        AlertDialog dlg=dialog("Название микса").setView(f).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
-        dlg.setOnShowListener(x->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String name=input.getText().toString().trim();if(name.isEmpty()){input.setError("Введи название");return;}dlg.dismiss();
-            if(mixes.contains(name)){dialog("Заменить микс?").setMessage("Новые уровни заменят сохранённые в «"+name+"».").setNegativeButton("Отмена",null).setPositiveButton("Заменить",(a,b)->saveMix(name,value)).show();}else saveMix(name,value);}));
-        dlg.show();
+        if(service==null){toast("Дождись подключения проигрывателя");return;}
+        PlaybackService.State s=service.snapshot();Bundle draft=new Bundle();
+        draft.putString("encoded",MixPreset.encode(s.scene,s.baseLevels));draft.putString("name","");
+        saveMixPage(draft);
     }
-    private void saveMix(String name,String val){mixes.edit().putString(name,val).apply();toast("Сохранено: "+name);}
-    private void collectionDialog(){
-        ArrayList<String> names=new ArrayList<>(mixes.getAll().keySet());Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
-        if(names.isEmpty()){dialog("Мои миксы").setMessage("Здесь будут твои настройки. Выставь уровни в микшере и нажми «Сохранить текущий микс».").setPositiveButton("Понятно",null).show();return;}
-        dialog("Мои миксы").setItems(names.toArray(new String[0]),(a,i)->{
-            String name=names.get(i);MixPreset m=MixPreset.parse(mixes.getAll().get(name));AlertDialog.Builder d=dialog(name).setMessage(m==null?"Запись повреждена. Её можно удалить.":"Сцена «"+NAMES[sceneIndex(m.scene)]+"». Загрузка вернёт сохранённые уровни.")
-                .setNegativeButton("Отмена",null).setNeutralButton("Удалить",(x,z)->dialog("Удалить микс?").setMessage("Микс «"+name+"» исчезнет с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(y,k)->{mixes.edit().remove(name).apply();toast("Микс удалён");}).show());
-            if(m!=null)d.setPositiveButton("Загрузить",(x,z)->withService(()->{if(service.snapshot().waking){toast("Сначала останови пробуждение");return;}service.applyMix(m.scene,m.levels);toast("Загружено: "+name);}));d.show();
-        }).setNegativeButton("Закрыть",null).show();
+    private void saveMixPage(Bundle draft){
+        if(MixPreset.parse(draft.getString("encoded"))==null)return;
+        showPage("saveMix","Сохранить микс",draft,(content,state)->{
+            add(content,tx("Сохраняются текущая сцена и базовые уровни 18 дорожек, не общая громкость, темп или таймеры.",16,color(R.color.sw_muted),false));gap(content,16);
+            add(content,tx("Название микса",16,color(R.color.sw_on_surface),true));gap(content,6);
+            EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setMinHeight(d(56));input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});input.setHint("Например, дождь у окна");
+            input.setContentDescription("Название микса");input.setText(state.getString("name",""));add(content,input);gap(content,12);
+            input.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){state.putString("name",s.toString());}
+                public void afterTextChanged(android.text.Editable e){}
+            });
+            Part save=wordButton("Сохранить микс",color(R.color.sw_primary),color(R.color.sw_on_accent),()->commitMixDraft(state,input));add(content,save);gap(content,8);
+            add(content,wordButton("Отмена",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
+            Runnable update=()->collectionEnabled(save,service!=null);update.run();pageRefresh(update);
+        });
+    }
+    private void commitMixDraft(Bundle draft,EditText input){
+        if(service==null){toast("Проигрыватель ещё подключается");return;}
+        String name=MixCollection.name(input.getText().toString()),value=draft.getString("encoded");
+        if(name==null){input.setError("Введи название до 48 символов");return;}
+        if(MixPreset.parse(value)==null){toast("Не удалось сохранить микс");return;}
+        Map<String,?> all=mixes.getAll();
+        if(all.containsKey(name)){
+            Object expected=all.get(name);
+            dialog("Заменить микс?").setMessage("Новые уровни заменят сохранённые в «"+name+"».")
+                .setNegativeButton("Отмена",null).setPositiveButton("Заменить",(a,b)->{
+                    if(service==null){toast("Проигрыватель ещё подключается");return;}
+                    if(!MixCollection.unchanged(mixes.getAll(),name,expected)){toast("Микс изменился. Подтверди замену ещё раз.");return;}
+                    saveMix(name,value);
+                }).show();
+        }else saveMix(name,value);
+    }
+    private void saveMix(String name,String val){
+        mixes.edit().putString(name,val).apply();toast("Сохранено: "+name);closePage();
     }
     private void showSettings(){
         final boolean wasPad=MixerPresentation.isPad(ui);
