@@ -131,7 +131,10 @@ public final class AlarmScheduler {
     // Ordinary playback pause before the alarm fires never disarms a separate user's clock.
     static synchronized void dismissDelivery(Context c,String id){
         String pending=prefs(c).getString(TOKEN,null);
-        if(pending!=null&&(pending.equals(dispatch)||pending.equals(id))){cancel(c);return;}
+        // A queued Dawn is not yet a running Dawn. Revoke its dispatch grant
+        // without touching the independent main registration. Only the exact
+        // active prelude may dismiss both stages.
+        if(pending!=null&&pending.equals(id)&&current(id)&&!activeFinal){cancel(c);return;}
         if(dispatch!=null&&"final".equals(phase))prefs(c).edit().clear().commit();
         dispatch=null;active=null;
     }

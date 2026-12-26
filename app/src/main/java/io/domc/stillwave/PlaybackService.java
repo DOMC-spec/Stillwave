@@ -57,7 +57,7 @@ public final class PlaybackService extends Service {
     private long nightWallEnd;
     private boolean dawning;
     private final PlayGate gate=new PlayGate();
-    private long resumedAt, mixRevision;
+    private long resumedAt, mixRevision, sessionRevision;
     private int lastPart=-1;
     private final Runnable loadTimeout=()->{if(loading)fail("Не удалось подготовить записи вовремя.");};
     private String lastPhase="off",error="";
@@ -78,7 +78,7 @@ public final class PlaybackService extends Service {
         public final float masterVolume,rhythm,walkBpm,effectiveBpm;
         public final boolean lofi,walkSync,stepAvailable,walking;
         public final float[] levels,baseLevels;
-        public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision;
+        public final long sleepRemainingMs,phaseRemainingMs,wakeRemainingMs,mixRevision,sessionRevision;
         public final int workMinutes,breakMinutes;
         State(PlaybackService s,long n){
             scenario=s.scenario.plan();scenarioPhase=s.scenario.phase(n);scenarioRemainingMs=s.scenario.remaining(n);
@@ -89,7 +89,7 @@ public final class PlaybackService extends Service {
             sleepRemainingMs=s.timer.sleepLeft(n);phaseRemainingMs=s.timer.phaseLeft(n);
             workMinutes=s.timer.workMinutes();breakMinutes=s.timer.breakMinutes();
             night=s.nightToken!=null;nightSettling=night&&s.timer.nightSettling(n);
-            waking=s.waking;dawning=s.dawning;mixRevision=s.mixRevision;wakeRemainingMs=Math.max(0,s.wakeTimer.sleepLeft(n)-(dawning?SessionTimer.DAWN_TAIL:0));
+            waking=s.waking;dawning=s.dawning;mixRevision=s.mixRevision;sessionRevision=s.sessionRevision;wakeRemainingMs=Math.max(0,s.wakeTimer.sleepLeft(n)-(dawning?SessionTimer.DAWN_TAIL:0));
             rhythm=s.rhythm();lofi=s.lofi();walkBpm=s.walkBpm;effectiveBpm=s.effectiveBpm;
             walkSync=s.walkSync;stepAvailable=s.steps.available();walking=stepAvailable&&s.steps.walking(n);
             deepSleep=s.deepSleep;sharedAudio=s.output.sharedAudio();masterVolume=s.output.masterVolume();
@@ -382,19 +382,20 @@ public final class PlaybackService extends Service {
     }
     private boolean leaveGuidance(){
         if(!smartAuto&&scenario.plan()==null)return false;
+        if(scenario.plan()!=null)sessionRevision++;
         scenario.cancel(now(),playing);
         if(smartAuto){smartAuto=false;prefs.edit().putBoolean("smart_auto",false).apply();}
         evaluateAuto(now());return true;
     }
     public void setScenario(ScenarioPlan plan,int minutes){
         if(waking||plan==null||minutes<1||minutes>120)return;
-        nightToken=null;
+        nightToken=null;sessionRevision++;
         long n=now();timer.clear(n);lastPhase="off";scenario.start(plan,minutes,n,playing);
         profile.arrangement(plan.scene,plan.mix());mixRevision++;refreshGuidance();
     }
     public void cancelScenario(){
         if(scenario.plan()==null)return;
-        scenario.cancel(now(),playing);profile.usePreset(profile.scene,false);mixRevision++;refreshGuidance();
+        sessionRevision++;scenario.cancel(now(),playing);profile.usePreset(profile.scene,false);mixRevision++;refreshGuidance();
     }
     private void cancelScenarioForWake(){
         scenario.reset();choice=null;nightHold=false;motionUntil=-1;light.stop();steps.stop();
@@ -405,28 +406,41 @@ public final class PlaybackService extends Service {
     }
     public void setSleepTimer(int minutes){
         if(waking)return;
-        nightToken=null;
+        nightToken=null;sessionRevision++;
         long n=now();replaceScenarioWithTimer(n);timer.sleep(minutes,n);lastPhase="off";refreshGuidance();
     }
     /** Called only by the explicit post-arm "Включить Сон" button. Arming alone is silent. */
     public boolean startNightUntilDawn(long at){
+        return startNightUntilDawn(at,AlarmScheduler.nightId(this,at));
+    }
+    boolean startNightUntilDawn(long at,String expectedId){
         String id=AlarmScheduler.nightId(this,at);
+        if(!AlarmEditorReview.samePlan(expectedId,id))return false;
         if(id==null||waking||output.masterVolume()==0f)return false;
-        selectScene("sleep");nightToken=id;nightWallEnd=at-SessionTimer.DAWN_LEAD;
+        selectScene("sleep");sessionRevision++;nightToken=id;nightWallEnd=at-SessionTimer.DAWN_LEAD;
         timer.untilDawn(nightWallEnd-System.currentTimeMillis(),now());lastPhase="off";
         play();wakeTick();return true;
     }
     public void setPomodoro(int workMinutes,int breakMinutes){
         if(waking)return;
-        nightToken=null;
+        nightToken=null;sessionRevision++;
         long n=now();replaceScenarioWithTimer(n);timer.pomodoro(workMinutes,breakMinutes,n);lastPhase=timer.phase(n);
         if(timer.isPomodoro()){if(!"focus".equals(profile.scene))mixRevision++;profile.select("focus",false);}
         refreshGuidance();
     }
     public void clearTimers(){
         if(waking)return;
-        nightToken=null;
+        nightToken=null;sessionRevision++;
         long n=now();replaceScenarioWithTimer(n);timer.clear(n);lastPhase="off";refreshGuidance();
+    }
+    /** Clear only the same session shown to the user, including same-kind replacements. */
+    public boolean clearSessionTimer(long expectedRevision){
+        if(expectedRevision!=sessionRevision||waking)return false;
+        if(nightToken!=null)pause();
+        else if(scenario.plan()!=null)cancelScenario();
+        else if(timer.armed()&&!timer.expired(now()))clearTimers();
+        else return false;
+        return true;
     }
     /** User or active media-session play; the service is promoted *before* requesting Android 15 audio focus. */
     public void play(){
@@ -499,7 +513,7 @@ public final class PlaybackService extends Service {
         if(loading){engine.release();loading=false;main.removeCallbacks(loadTimeout);}
         if(playing){listening.silence(now());engine.pause();playing=false;main.removeCallbacks(tick);output.settleMaster(now());}
         mixRevision++;profile.useWake(name,custom,music);
-        nightToken=null;timer.stop();wakeTimer.stop();wakeToken=id;dawning=pre;wakeFloor=0;
+        nightToken=null;sessionRevision++;timer.stop();wakeTimer.stop();wakeToken=id;dawning=pre;wakeFloor=0;
         if(pre)wakeTimer.dawn(i.getLongExtra(AlarmScheduler.AT,0)-System.currentTimeMillis(),now());
         else wakeTimer.sleep(10,now());
         waking=true;wakeTarget=goal;lastPhase="off";activity();
@@ -567,7 +581,7 @@ public final class PlaybackService extends Service {
     }
     // Internal expiry or audio preparation failure is not a user dismissal of the independent final alarm.
     private void finishPlayback(){
-        wakeToken=nightToken=null;dawning=false;wakeFloor=0;
+        wakeToken=nightToken=null;sessionRevision++;dawning=false;wakeFloor=0;
         gate.invalidate();main.removeCallbacks(tick);
         main.removeCallbacks(loadTimeout);loading=false;playing=false;engaged=false;waking=false;lastPhase="off";error="";
         engine.release();timer.stop();wakeTimer.stop();

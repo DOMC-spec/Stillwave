@@ -87,5 +87,49 @@ public final class InteractionsProbe {
             s.setMasterVolume(.40f);advance(90_000);quiet(s,"unmute replayed old morning");}
         s.stopPlayback();s.onDestroy();
     }
-    public static void main(String[] args){autoScenarioStats();for(int i=0;i<7;i++)race(i);System.out.println("PASS: 7 cross-boundary Dawn/sleep races: stale receiver & service, cancel, pause, reversed delivery, live promotion, revoked permission, recreated service; real 18-lane mixer/adapter, simulated OS");}
+    static void queuedPreludeTransport(int mode){
+        PlaybackService s=new PlaybackService();s.onCreate();s.setMasterVolume(.55f);
+        try{
+            Morning alarm=new Morning(s);
+            if(mode==2){check(s.startNightUntilDawn(AlarmScheduler.nextAt(s)),"night setup");sendQueued(s);ready();}
+            else start(s);
+            alarm.due(s,220_000);dispatch(s,alarm.pre);Intent pre=s.queued;s.queued=null;
+            check(pre!=null&&!s.snapshot().dawning,"prelude queued but not active");
+            if(mode==1)s.stopPlayback();else if(mode==2)check(s.clearSessionTimer(s.snapshot().sessionRevision),"night clear refused");else s.pause();
+            check(s.am.clocks.keySet().stream().anyMatch(p->p.i==alarm.finale),"ordinary transport disarmed independent main: "+mode);
+            s.onStartCommand(pre,0,++sequence);ready();quiet(s,"ordinary transport must revoke queued prelude");
+            alarm.due(s,-1);dispatch(s,alarm.finale);sendQueued(s);ready();
+            check(s.snapshot().playing&&s.snapshot().waking&&!s.snapshot().dawning,"independent main did not fire");
+        }finally{s.stopPlayback();AlarmScheduler.cancel(s);s.onDestroy();}
+    }
+    static void replacedMorning(){
+        PlaybackService s=new PlaybackService();s.onCreate();s.setMasterVolume(.55f);
+        try{
+            Morning old=new Morning(s);long at=AlarmScheduler.nextAt(s);String oldId=AlarmScheduler.planIdentity(s);
+            java.time.ZonedDateTime date=java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault());
+            AlarmTime.Preview same=AlarmTime.preview(System.currentTimeMillis(),date.getZone(),date.getHour(),date.getMinute());
+            check(AlarmScheduler.scheduleAt(s,same,"sleep",.55f,.5f,true),"same-time replacement refused");
+            check(!s.startNightUntilDawn(at,oldId),"stale night offer started a replacement");
+            quiet(s,"stale night offer");
+            check(s.startNightUntilDawn(at,AlarmScheduler.planIdentity(s)),"current offer refused");
+            sendQueued(s);ready();s.pause();check(AlarmScheduler.nextAt(s)==at,"bedtime pause cancelled current clock");
+            AlarmScheduler.cancel(s);
+            old=new Morning(s);old.due(s,220000);dispatch(s,old.pre);sendQueued(s);ready();
+            check(s.snapshot().dawning,"old prelude not active");
+            Morning newAlarm=new Morning(s);String newId=AlarmScheduler.planIdentity(s);
+            s.stopPlayback();check(newId.equals(AlarmScheduler.planIdentity(s)),"stale active Dawn stopped new clock");
+        }finally{s.stopPlayback();AlarmScheduler.cancel(s);s.onDestroy();}
+    }
+    static void timerIdentity(){
+        PlaybackService s=new PlaybackService();s.onCreate();
+        try{
+            s.setSleepTimer(30);long old=s.snapshot().sessionRevision;
+            s.setSleepTimer(30);check(s.snapshot().sessionRevision!=old,"same-duration replacement preserved stale timer identity");
+            check(!s.clearSessionTimer(old)&&s.snapshot().sleepRemainingMs>0,"old clear removed new sleep");
+            long replacement=s.snapshot().sessionRevision;s.setPomodoro(25,5);
+            check(!s.clearSessionTimer(replacement)&&s.snapshot().pomodoro,"old clear removed new Pomodoro");
+            check(s.clearSessionTimer(s.snapshot().sessionRevision)&&!s.snapshot().pomodoro,"current clear refused");
+        }finally{s.stopPlayback();s.onDestroy();}
+    }
+    public static void main(String[] args){timerIdentity();replacedMorning();for(int mode=0;mode<3;mode++)queuedPreludeTransport(mode);autoScenarioStats();for(int i=0;i<7;i++)race(i);System.out.println("PASS: 7 cross-boundary Dawn/sleep races: stale receiver & service, cancel, pause, reversed delivery, live promotion, revoked permission, recreated service; real 18-lane mixer/adapter, simulated OS");}
 }

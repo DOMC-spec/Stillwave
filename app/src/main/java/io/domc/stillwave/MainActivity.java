@@ -50,6 +50,10 @@ public final class MainActivity extends Activity {
     private Part immersionEntry;
     private LinearLayout root,body,nav; private ScrollView scroll;
     private TextView timerCountdown,timerStatus;
+    private PlaybackService renderedTimerService;
+    private long renderedTimerRevision=-1;
+    private SessionTimerPresentation.Kind renderedTimerKind=SessionTimerPresentation.Kind.UNKNOWN;
+    private boolean immersionReturnAccessibility;
     private Part timerClear,alarmCancel,alarmEntry;
     private TimerRow sleepTimerRow,pomoTimerRow;
     private TextView sceneName,sceneSub,sceneNo,badge,sessionStatus,adaptCaption,timerLabel,alarmLabel,playText,errorText;
@@ -131,7 +135,7 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
         appliedPalette=paletteSignature();stage=new FrameLayout(this);stage.addView(root,new FrameLayout.LayoutParams(FULL,FULL));setContentView(stage);root.requestApplyInsets();build();
-        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();else{pendingPages=state.getParcelableArrayList("pages");pendingRootFocus=state.getBundle("pageRootFocus");}}
+        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed")){showImmersion();immersionReturnAccessibility=state.getBoolean("immersionReturnAccessibility");}else{pendingPages=state.getParcelableArrayList("pages");pendingRootFocus=state.getBundle("pageRootFocus");}}
         binding=(SessionBinding)getLastNonConfigurationInstance();
         if(binding==null)binding=new SessionBinding(getApplicationContext());
         binding.attach(this);
@@ -142,7 +146,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();if(transportConfirm!=null)transportConfirm.dismiss();removeRouteBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putString("autoPermissionToken",autoPermissionToken);out.putIntArray("scroll",scrollPositions);savePages(out);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("immersionReturnAccessibility",immersionReturnAccessibility);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putString("autoPermissionToken",autoPermissionToken);out.putIntArray("scroll",scrollPositions);savePages(out);}
     @Override public void onBackPressed(){if(!handleRouteBack())super.onBackPressed();}
     private boolean handleRouteBack(){
         if(immersion!=null)closeImmersion();else if(!pages.isEmpty())closePage();else if(tab!=0)go(0);else return false;
@@ -318,7 +322,7 @@ public final class MainActivity extends Activity {
         out.putParcelableArrayList("pages",saved);
     }
     private void restorePagesWhenReady(){
-        if(service==null||pendingPages==null)return;
+        if(pendingPages==null)return;
         ArrayList<Bundle> saved=pendingPages;Bundle rootFocus=pendingRootFocus;pendingPages=null;pendingRootFocus=null;
         View origin=root;Bundle originFocus=rootFocus;
         for(Bundle entry:saved){
@@ -346,6 +350,7 @@ public final class MainActivity extends Activity {
                 if(draft!=null)try{ScenarioPlan plan=ScenarioPlan.valueOf(draft.getString("plan",""));showPage(key,plan.label,draft,this::buildScenarioEditor);}catch(IllegalArgumentException ignored){}
                 break;
             case "auto": showPage(key,"Авто",draft,this::buildAutoEditor); break;
+            case "nightOffer": if(draft!=null)showPage(key,"Будильник установлен",draft,this::buildNightOffer); break;
             case "alarmEditor": showPage(key,"Будильник",draft,this::buildAlarmEditor); break;
             case "settings": showSettings();break;
             case "stats": statsDialog();break;
@@ -471,6 +476,7 @@ public final class MainActivity extends Activity {
     /** Full-screen visual overlay. Playback, audio focus, brightness and screen timeout belong to their owners. */
     private void showImmersion(){
         if(immersion!=null)return;
+        immersionReturnAccessibility=accessibilityFocused(immersionEntry);
         immersionScreen=new FrameLayout(this);immersionScreen.setBackgroundColor(color(R.color.sw_background));
         immersion=new ImmersionView(this);
         nightArt=ui.getBoolean("immersion_night",nightArt);
@@ -560,7 +566,7 @@ public final class MainActivity extends Activity {
         if(immersion==null)return;
         immersion.setActive(false);if(appearanceDialog!=null)appearanceDialog.dismiss();stage.removeView(immersionScreen);immersionScreen=null;immersion=null;immersionHint=null;
         setImmersiveBars(false);root.setVisibility(View.VISIBLE);root.requestApplyInsets();
-        updateRouteBack();if(immersionEntry!=null)immersionEntry.requestFocus();refresh();
+        updateRouteBack();returnTo(immersionEntry,immersionReturnAccessibility);refresh();
     }
     private void setImmersiveBars(boolean open){
         Window w=getWindow();
@@ -665,7 +671,6 @@ public final class MainActivity extends Activity {
         if(stop)expected.stopPlayback();else if(command==TransportPresentation.Command.PLAY)expected.play();else expected.pause();
         refresh();
     }
-    private void heading(String label,String title,String desc){add(body,tx(desc,14,color(R.color.sw_muted),false));gap(body,12);}
     private void mixerPage(){
         LinearLayout current=adaptiveRow();mixerSceneLabel=tx("Подключение…",16,color(R.color.sw_muted),true);
         addShortcut(current,mixerSceneLabel);
@@ -955,7 +960,7 @@ public final class MainActivity extends Activity {
     private void timersPage(){
         LinearLayout info=box(color(R.color.sw_selected_surface),20);
         timerLabel=tx("Состояние сессии неизвестно",18,color(R.color.sw_on_surface),true);add(info,timerLabel);
-        timerCountdown=tx("",30,color(R.color.sw_on_surface),true);add(info,timerCountdown);
+        timerCountdown=tx("",30,color(R.color.sw_on_surface),true);timerCountdown.setFontFeatureSettings("tnum");add(info,timerCountdown);
         timerStatus=tx("",13,color(R.color.sw_muted),false);add(info,timerStatus);
         timerClear=wordButton("Снять таймер сессии",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::clearSessionTimer);
         add(info,timerClear);timerClear.setVisibility(View.GONE);timerCountdown.setVisibility(View.GONE);timerStatus.setVisibility(View.GONE);
@@ -1003,11 +1008,10 @@ public final class MainActivity extends Activity {
             SessionTimerPresentation.from(true,s.playing,s.loading,s.night,s.nightSettling,s.waking,s.dawning,s.sleepRemainingMs,s.pomodoro,s.phase,s.phaseRemainingMs,s.scenario==null?null:s.scenario.label,s.scenarioPhase,s.scenarioRemainingMs,s.wakeRemainingMs);
     }
     private void clearSessionTimer(){
-        if(service==null)return;
-        SessionTimerPresentation.Kind kind=timerPresentation(service.snapshot()).kind;
-        if(kind==SessionTimerPresentation.Kind.NIGHT)service.pause();
-        else if(kind==SessionTimerPresentation.Kind.SCENARIO)service.cancelScenario();
-        else if(kind==SessionTimerPresentation.Kind.SLEEP||kind==SessionTimerPresentation.Kind.POMODORO)service.clearTimers();
+        if(service==null||service!=renderedTimerService){refresh();return;}
+        PlaybackService.State fresh=service.snapshot();
+        if(fresh.sessionRevision==renderedTimerRevision&&timerPresentation(fresh).kind==renderedTimerKind)
+            service.clearSessionTimer(renderedTimerRevision);
         refresh();
     }
     private void cancelAlarmFromTimers(){
@@ -1111,6 +1115,7 @@ public final class MainActivity extends Activity {
         String issue=alarm==0?AlarmScheduler.finalIssue(this):"";
         String alarmText=alarm>0?"Сигнал: "+alarmClock(alarm)+(AlarmScheduler.hasDawn(this)?" · рассвет с "+alarmClock(alarm-AlarmTime.LEAD):"")+(mutedMaster?". Общая громкость 0%: будильник не будет слышен!":!AlarmScheduler.canSchedule(this)?". Нужно разрешение Android":""):
                 !issue.isEmpty()?"Последний будильник: "+issue:AlarmScheduler.canSchedule(this)?"Не установлен":"Нужно разрешение Android";
+        renderedTimerService=service;renderedTimerRevision=s==null?-1:s.sessionRevision;renderedTimerKind=timerView.kind;
         refreshTimerPage(timerView,alarm,alarmText);
         if(sessionStatus!=null){String st="";if(alarm>0)st="План сигнала "+alarmClock(alarm)+(mutedMaster?" (без звука)":"");text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(playPart!=null){
@@ -1291,15 +1296,28 @@ public final class MainActivity extends Activity {
         });
     }
     private void offerNight(long at){
-        final String id=AlarmScheduler.planIdentity(this);final PlaybackService expected=service;
-        dialog("Будильник установлен: "+alarmClock(at))
-            .setMessage("Рассвет начнётся в "+alarmClock(at-AlarmTime.LEAD)+". Android может показать его как ближайший будильник, но время подъёма не изменилось. До рассвета приложение не запустит звук само. Если хочешь ночной фон, включи сцену «Сон» сейчас: она заменит текущий микс и таймер. В начале фон плавно станет тише (до 20 минут), затем останется ровным и стихнет перед рассветом. Пауза ночью выключит фон, но оставит утренний будильник.")
-            .setNegativeButton("Только будильник",null)
-            .setPositiveButton("Включить «Сон»",(a,b)->{
-                if(!resumed||expected==null||service!=expected||id==null||!AlarmEditorReview.samePlan(id,AlarmScheduler.planIdentity(this))||!expected.startNightUntilDawn(at))
-                    toast("Ночной фон не включён. Проверь время и громкость.");
-                else refresh();
-            }).show();
+        Bundle draft=new Bundle();draft.putLong("at",at);draft.putString("id",AlarmScheduler.planIdentity(this));
+        showPage("nightOffer","Будильник установлен",draft,this::buildNightOffer);
+    }
+    private void buildNightOffer(LinearLayout content,Bundle draft){
+        final long at=draft.getLong("at");final String id=draft.getString("id");
+        add(content,tx("Сигнал: "+alarmClock(at),20,color(R.color.sw_on_surface),true));gap(content,8);
+        add(content,tx("Рассвет начнётся в "+alarmClock(at-AlarmTime.LEAD)+". Android может показать его как ближайший будильник, но время подъёма не изменилось. До рассвета приложение не запустит звук само. Если хочешь ночной фон, включи сцену «Сон» сейчас: она заменит текущий микс и таймер. В начале фон плавно станет тише (до 20 минут), затем останется ровным и стихнет перед рассветом. Пауза ночью выключит фон, но оставит утренний будильник.",14,color(R.color.sw_muted),false));
+        gap(content,12);TextView notice=tx("",14,color(R.color.sw_secondary),true);add(content,notice);
+        Part night=wordButton("Включить «Сон»",color(R.color.sw_primary),color(R.color.sw_on_accent),()->{
+            if(pageDraft()!=draft||!resumed||service==null||id==null||!id.equals(AlarmScheduler.nightId(this,at))||!service.startNightUntilDawn(at,id)){
+                toast("Ночной фон не включён. Проверь время и громкость.");refresh();return;
+            }
+            closePage();refresh();
+        });
+        add(content,night);gap(content,8);add(content,wordButton("Только будильник",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
+        Runnable update=()->{
+            boolean current=id!=null&&id.equals(AlarmScheduler.nightId(this,at));
+            boolean connected=service!=null,ready=current&&connected&&!service.snapshot().waking&&service.snapshot().masterVolume>0f;
+            night.setEnabled(ready);
+            text(notice,!current?"План изменился или рассвет уже начался. Ночной фон не будет запущен.":!connected?"Проигрыватель ещё подключается.":!ready?"Проверь громкость и состояние проигрывателя.":"");
+        };
+        update.run();pageRefresh(update);
     }
     /** Quick plays and management use the existing on-device preferences, not another store. */
     private void showCollection(){collectionPage(false);}

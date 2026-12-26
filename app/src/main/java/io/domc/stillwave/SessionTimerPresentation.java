@@ -32,7 +32,7 @@ final class SessionTimerPresentation {
     }
     static String duration(long ms) {
         long positive=Math.max(0,ms),s=positive/1000+(positive%1000==0?0:1);
-        return s<3600?String.format(Locale.ROOT,"%d:%02d",s/60,s%60):
+        return s<3600?String.format(Locale.ROOT,"%02d:%02d",s/60,s%60):
                 String.format(Locale.ROOT,"%d:%02d:%02d",s/3600,(s/60)%60,s%60);
     }
 }
