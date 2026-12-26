@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private static final int STEP_REQUEST=2401,AUTO_STEP_REQUEST=2402;
     private static final String FAVORITES_KEY="favorite_scenes_v1";
     private FavoriteScenes favorites;
-    private boolean autoPermissionPending,autoPermissionGranted;
+    private String autoPermissionToken;
     private Part bookmark,autoButton,scenarioButton;
     private TextView whyAuto;
     private final ArrayList<View> sessionActions=new ArrayList<>();
@@ -119,7 +119,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         favorites=new FavoriteScenes(ui.getAll().get(FAVORITES_KEY));
-        if(state!=null){autoPermissionPending=state.getBoolean("autoPending");autoPermissionGranted=state.getBoolean("autoGrant");}
+        if(state!=null)autoPermissionToken=state.getString("autoPermissionToken");
         stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
         if(state!=null){exactBalanceExpanded=state.getBoolean("exactBalanceExpanded");optIn.pending=state.getBoolean("stepPrompt");optIn.granted=state.getBoolean("applyStepGrant");optIn.revision=state.getLong("stepRevision");
             sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();if(transportConfirm!=null)transportConfirm.dismiss();removeRouteBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);savePages(out);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putString("autoPermissionToken",autoPermissionToken);out.putIntArray("scroll",scrollPositions);savePages(out);}
     @Override public void onBackPressed(){if(!handleRouteBack())super.onBackPressed();}
     private boolean handleRouteBack(){
         if(immersion!=null)closeImmersion();else if(!pages.isEmpty())closePage();else if(tab!=0)go(0);else return false;
@@ -345,6 +345,12 @@ public final class MainActivity extends Activity {
             case "scenarioEditor":
                 if(draft!=null)try{ScenarioPlan plan=ScenarioPlan.valueOf(draft.getString("plan",""));showPage(key,plan.label,draft,this::buildScenarioEditor);}catch(IllegalArgumentException ignored){}
                 break;
+            case "auto": showPage(key,"Авто",draft,this::buildAutoEditor); break;
+            case "alarmEditor": showPage(key,"Будильник",draft,this::buildAlarmEditor); break;
+            case "settings": showSettings();break;
+            case "stats": statsDialog();break;
+            case "about": showAbout();break;
+            case "credits": credits();break;
             // SW-UX route owners: insert your unique key(s) here. Never apply draft on restoration.
             default: break;
         }
@@ -612,18 +618,46 @@ public final class MainActivity extends Activity {
         if(renderedDawning!=before.dawning||renderedWaking!=before.waking||renderedMixRevision!=before.mixRevision||!command.matches(true,before.playing,before.loading)){refresh();return;}
         if(before.dawning&&(stop||before.playing||before.loading)){
             if(transportConfirm!=null&&transportConfirm.isShowing())return;
-            final long alarm=AlarmScheduler.nextAt(this);
+            final long alarm=AlarmScheduler.nextAt(this);final String alarmId=AlarmScheduler.planIdentity(this);
+            if(!resumed||alarm<=0||alarmId==null){toast("Рассвет или план изменились. Проверь текущее пробуждение.");refresh();return;}
             transportConfirm=dialog(stop?"Остановить рассвет?":"Приостановить рассвет?")
                     .setMessage("Это также отменит запланированный сигнал будильника.")
                     .setNegativeButton("Назад",null).setPositiveButton("Отменить будильник",(d,w)->{
-                        if(service==expected){
+                        if(resumed&&service==expected){
                             PlaybackService.State fresh=expected.snapshot();
-                            if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop,command);
+                            if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==alarm&&AlarmEditorReview.samePlan(alarmId,AlarmScheduler.planIdentity(this))&&command.matches(true,fresh.playing,fresh.loading)){runTransport(expected,stop,command);return;}
                         }
+                        toast("Рассвет или план изменились. Команда не выполнена.");
+                        refresh();
                     }).create();
             transportConfirm.setOnDismissListener(d->transportConfirm=null);transportConfirm.show();return;
         }
         runTransport(expected,stop,command);
+    }
+    /** Shared settings entry point. Muting an active Dawn stops playback AND cancels its signal. */
+    private void requestMasterVolume(int percent,Runnable reconcile){
+        final PlaybackService expected=service;
+        if(expected==null){reconcile.run();return;}
+        PlaybackService.State before=expected.snapshot();
+        if(percent==0&&before.dawning){
+            reconcile.run();
+            if(!resumed||transportConfirm!=null&&transportConfirm.isShowing())return;
+            final long at=AlarmScheduler.nextAt(this);final String id=AlarmScheduler.planIdentity(this);
+            if(at<=0||id==null){toast("Рассвет или план изменились. Проверь текущее пробуждение.");return;}
+            transportConfirm=dialog("Выключить звук рассвета?")
+                .setMessage("Громкость 0% остановит рассвет и отменит основной сигнал будильника.")
+                .setNegativeButton("Назад",null).setPositiveButton("Отменить будильник",(d,w)->{
+                    if(resumed&&service==expected){
+                        PlaybackService.State fresh=expected.snapshot();
+                        if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==at&&AlarmEditorReview.samePlan(id,AlarmScheduler.planIdentity(this))){
+                            expected.setMasterVolume(0f);alarmChanged();return;
+                        }
+                    }
+                    toast("Рассвет или план изменились. Громкость не изменена.");
+                }).create();
+            transportConfirm.setOnDismissListener(d->{transportConfirm=null;reconcile.run();});transportConfirm.show();return;
+        }
+        expected.setMasterVolume(percent/100f);reconcile.run();refresh();
     }
     private void runTransport(PlaybackService expected,boolean stop,TransportPresentation.Command command){
         if(service!=expected){refresh();return;}PlaybackService.State fresh=expected.snapshot();
@@ -644,8 +678,8 @@ public final class MainActivity extends Activity {
         selectMixerButton(detailed,!padMode);selectMixerButton(balance,padMode);
         addShortcut(modes,detailed);addShortcut(modes,balance);add(body,modes);gap(body,8);
         addActivityProfile();addSleepProfile();addMixerView();gap(body,12);
-        LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
-        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
+        LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("Баланс по времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Меняет баланс, не сцену",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
+        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Баланс по времени суток");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));adaptive.setOnClickListener(v->{if(adapt.isEnabled())adapt.toggle();});adaptive.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);add(body,adaptive);gap(body,8);
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
     private static boolean walk(PlaybackService.State s){return s!=null&&!s.waking&&"walk".equals(s.scene);}
@@ -688,10 +722,15 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
         super.onRequestPermissionsResult(code,names,results);
         if(code==AUTO_STEP_REQUEST){
-            if(!autoPermissionPending)return;
-            autoPermissionPending=false;
-            autoPermissionGranted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
-            if(!autoPermissionGranted)toast("Без доступа к шагам Авто учитывает только другие выбранные признаки.");
+            String request=autoPermissionToken;autoPermissionToken=null;
+            Bundle draft=autoEditorDraft();
+            if(draft!=null&&request!=null&&request.equals(draft.getString("permissionToken"))){
+                boolean granted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
+                // Permission changes only the currently open draft; Save is still required.
+                if(AutoEditorDraft.acceptGrant(request,draft.getString("permissionToken"),draft.getBoolean("autoOn"),granted))draft.putBoolean("movement",true);
+                draft.remove("permissionToken");
+                if(!granted)toast("Без доступа к шагам Авто учитывает только другие выбранные признаки.");
+            }
             refresh();return;
         }
         if(code!=STEP_REQUEST)return;
@@ -972,8 +1011,14 @@ public final class MainActivity extends Activity {
         refresh();
     }
     private void cancelAlarmFromTimers(){
-        if(AlarmScheduler.nextAt(this)<=0){alarmChanged();return;}
-        AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");
+        final long at=AlarmScheduler.nextAt(this);final String id=AlarmScheduler.planIdentity(this);
+        if(at<=0||id==null){alarmChanged();return;}
+        dialog("Отменить будильник?").setMessage("Сигнал: "+alarmClock(at)+". Также будет отменён запланированный рассвет.")
+            .setNegativeButton("Назад",null).setPositiveButton("Отменить",(d,w)->{
+                if(resumed&&AlarmScheduler.nextAt(this)==at&&AlarmEditorReview.samePlan(id,AlarmScheduler.planIdentity(this))){
+                    AlarmScheduler.cancel(this);alarmChanged();toast("Будильник отменён");
+                }else{alarmChanged();toast("План изменился. Проверь будильник снова.");}
+            }).show();
     }
     private void refreshTimerPage(SessionTimerPresentation timer,long alarm,String alarmText){
         if(timerLabel==null)return;
@@ -996,11 +1041,6 @@ public final class MainActivity extends Activity {
         PlaybackService.State s=service!=null?service.snapshot():null;boolean playing=s!=null&&s.playing,loading=s!=null&&s.loading;
         if(s!=null&&optIn.granted&&optIn.consume(walk(s),s.mixRevision,hasStepPermission())){
             service.setWalkSync(true);s=service.snapshot();
-        }
-        if(s!=null&&autoPermissionGranted){
-            autoPermissionGranted=false;
-            if(s.smartAuto&&!s.waking&&hasStepPermission()&&!service.setAutoMovement(true))toast("Датчик шагов недоступен.");
-            s=service.snapshot();
         }
         refreshActivityProfile(s);refreshSleepProfile(s);
         for(View action:sessionActions)action.setEnabled(s!=null&&!s.waking);
@@ -1036,7 +1076,7 @@ public final class MainActivity extends Activity {
                 modeParts[i].setBackground(surface(color(on?R.color.sw_secondary:R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}
             selectedColor=selected;
         }
-        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
+        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s==null?"Подключение…":s.adaptive?("Вкл. · "+dayPart()+" баланс. Не меняет сцену и ручные уровни."):"Выкл. · Меняет баланс текущей сцены, не саму сцену.");}
         if(tab==1&&mixerSceneLabel!=null){text(mixerSceneLabel,s==null?"Подключение…":NAMES[n]);saveMixerButton.setEnabled(s!=null);}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
             if(s==null||!available[i]){
@@ -1139,60 +1179,127 @@ public final class MainActivity extends Activity {
         });
     }
     private void alarmDialog(){
-        if(!AlarmScheduler.canSchedule(this)){
-            dialog("Разрешить точный будильник?").setMessage("Будильник не установлен. Разреши точные будильники: Настройки → Приложения → Специальный доступ → Будильники и напоминания. Затем вернись сюда и выбери время. Микшер и таймеры работают и без разрешения. Для важных пробуждений используй штатное приложение «Часы».").setNegativeButton("Не сейчас",null).setPositiveButton("В настройки",(a,b)->{if(!AlarmScheduler.requestPermission(this))toast("Открой вручную: Настройки → Приложения → Специальный доступ → Будильники и напоминания");}).show();return;
-        }
-        Calendar c=Calendar.getInstance();long now=nextAlarm();if(now>0)c.setTimeInMillis(now);
-        int h=now>0?c.get(Calendar.HOUR_OF_DAY):ui.getInt("alarmH",7),m=now>0?c.get(Calendar.MINUTE):ui.getInt("alarmM",0);
-        new TimePickerDialog(this,(v,hour,minute)->chooseAlarmScene(hour,minute),h,m,true).show();
+        Bundle draft=new Bundle();Calendar c=Calendar.getInstance();long now=AlarmScheduler.nextAt(this);if(now>0)c.setTimeInMillis(now);
+        draft.putInt("h",now>0?c.get(Calendar.HOUR_OF_DAY):ui.getInt("alarmH",7));
+        draft.putInt("m",now>0?c.get(Calendar.MINUTE):ui.getInt("alarmM",0));
+        draft.putInt("scene",ui.getInt("alarmScene",1));draft.putInt("gain",ui.getInt("alarmGain",55));draft.putInt("music",ui.getInt("alarmMusic",50));
+        draft.putBoolean("dawn",ui.getBoolean("alarmDawn",false));
+        draft.putString("prior",AlarmScheduler.planIdentity(this));
+        reviewAlarmDraft(draft);
+        showPage("alarmEditor","Будильник",draft,this::buildAlarmEditor);
     }
-    private void chooseAlarmScene(int h,int m){
-        LinearLayout f=fields();add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,ALARM_NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(ALARM_IDS.length-1,ui.getInt("alarmScene",1))));f.addView(scenes,lp(FULL,51));
-        gap(f,8);TextView target=tx("",15,color(R.color.sw_on_surface),true);add(f,target);SeekBar gain=new MaterialSlider(this,color(R.color.sw_primary));gain.setContentDescription("Целевой уровень микса будильника");gain.setMin(20);gain.setMax(80);gain.setProgress(ui.getInt("alarmGain",55));text(target,"Целевой уровень: "+gain.getProgress()+"%");gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(target,"Целевой уровень: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,gain);
-        gap(f,8);TextView musicLabel=tx("",15,color(R.color.sw_on_surface),true);add(f,musicLabel);
-        SeekBar music=new MaterialSlider(this,color(R.color.sw_secondary));music.setContentDescription("Громкость генератора пробуждения");music.setMax(100);
-        music.setProgress(ui.getInt("alarmMusic",50));text(musicLabel,"Генератор пробуждения: "+music.getProgress()+"%");
-        music.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){text(musicLabel,p==0?"Генератор пробуждения: выкл.":"Генератор пробуждения: "+p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});add(f,music);
-        gap(f,10);Switch dawn=styledSwitch("Рассвет за 5 минут");dawn.setText("Рассвет за 5 минут");
-        dawn.setChecked(ui.getBoolean("alarmDawn",false));add(f,dawn);
-        final AlarmTime.Preview[] preview={AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m)};
-        TextView planned=tx(alarmPreviewText(preview[0],dawn.isChecked(),false),14,color(R.color.sw_muted),false);add(f,planned);
-        dawn.setOnCheckedChangeListener((btn,on)->text(planned,alarmPreviewText(preview[0],on,false)));
-        AlertDialog confirm=dialog("Мягкое пробуждение").setView(scrollForm(f)).setNegativeButton("Отмена",null).setPositiveButton("Установить",null).create();
-        confirm.setOnShowListener(x->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
-                preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
-                text(planned,alarmPreviewText(preview[0],dawn.isChecked(),true));return;
+    private AlarmTime.Preview alarmCandidate(Bundle draft,long now){
+        return AlarmTime.preview(now,java.time.ZoneId.systemDefault(),draft.getInt("h",7),draft.getInt("m",0));
+    }
+    private void reviewAlarmDraft(Bundle draft){
+        long now=System.currentTimeMillis();AlarmTime.Preview p=alarmCandidate(draft,now);
+        draft.putLong("at",p.at);draft.putString("zone",p.zone.getId());
+        draft.putBoolean("reviewDawn",AlarmEditorReview.dawnScheduled(p.at,now,draft.getBoolean("dawn")));
+    }
+    private String alarmReviewText(Bundle draft){
+        java.time.ZoneId zone=java.time.ZoneId.of(draft.getString("zone"));long at=draft.getLong("at");
+        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm",new Locale("ru","RU")).withZone(zone);
+        String plan="Основной сигнал: "+fmt.format(java.time.Instant.ofEpochMilli(at))+". Один раз.";
+        if(draft.getBoolean("reviewDawn"))plan+="\nРассвет: "+fmt.format(java.time.Instant.ofEpochMilli(at-AlarmTime.LEAD))+". Пауза или остановка рассвета отменяет сигнал.";
+        else if(draft.getBoolean("dawn"))plan+="\nДо сигнала не более 5 минут: только основной сигнал.";
+        return plan;
+    }
+    private void buildAlarmEditor(LinearLayout f,Bundle draft){
+        if(!draft.containsKey("at"))reviewAlarmDraft(draft);
+        TextView current=tx("",14,color(R.color.sw_secondary),true);add(f,current);gap(f,8);
+        TextView time=tx("",19,color(R.color.sw_on_surface),true);add(f,time);
+        TextView planned=tx("",15,color(R.color.sw_on_surface),true);
+        TextView error=tx("",14,color(R.color.sw_secondary),true);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        Runnable showPreview=()->{
+            text(time,String.format(Locale.ROOT,"%02d:%02d",draft.getInt("h",7),draft.getInt("m",0)));
+            text(planned,alarmReviewText(draft));
+        };
+        add(f,wordButton("Выбрать время",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
+            if(pageDraft()!=draft)return;
+            new TimePickerDialog(this,(v,hour,minute)->{
+                if(pageDraft()!=draft)return;
+                draft.putInt("h",hour);draft.putInt("m",minute);reviewAlarmDraft(draft);showPreview.run();text(error,"");
+            },draft.getInt("h",7),draft.getInt("m",0),true).show();
+        }));gap(f,12);
+        add(f,tx("Сцена пробуждения",15,color(R.color.sw_on_surface),true));
+        Spinner scenes=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,ALARM_NAMES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        scenes.setAdapter(adapter);scenes.setContentDescription("Сцена пробуждения");scenes.setSelection(Math.max(0,Math.min(ALARM_IDS.length-1,draft.getInt("scene",1))));
+        f.addView(scenes,lp(FULL,51));
+        scenes.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id){draft.putInt("scene",pos);}
+            public void onNothingSelected(android.widget.AdapterView<?> a){}
+        });
+        gap(f,8);
+        addAlarmSlider(f,draft,"gain","Целевой уровень микса",20,80,55,color(R.color.sw_primary));
+        addAlarmSlider(f,draft,"music","Генератор пробуждения",0,100,50,color(R.color.sw_secondary));
+        Switch dawn=styledSwitch("Рассвет за 5 минут");dawn.setText("Рассвет за 5 минут");dawn.setChecked(draft.getBoolean("dawn"));add(f,dawn);
+        dawn.setOnCheckedChangeListener((btn,on)->{draft.putBoolean("dawn",on);reviewAlarmDraft(draft);showPreview.run();text(error,"");});
+        gap(f,8);add(f,planned);showPreview.run();gap(f,10);
+        add(f,tx("После перезагрузки установи заново. Громкость медиа и режим «Не беспокоить» не меняются. Для важных пробуждений используй также системные «Часы».",14,color(R.color.sw_muted),false));
+        gap(f,10);TextView availability=tx("",14,color(R.color.sw_secondary),true);add(f,availability);
+        Part permission=wordButton("Разрешить точные будильники",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
+            if(pageDraft()==draft&&!AlarmScheduler.canSchedule(this)&&!AlarmScheduler.requestPermission(this))
+                text(error,"Открой вручную: Настройки → Приложения → Специальный доступ → Будильники и напоминания. Затем вернись к черновику.");
+        });add(f,permission);add(f,error);gap(f,6);
+        final Part[] action={null};
+        action[0]=wordButton("Установить будильник",color(R.color.sw_primary),color(R.color.sw_on_accent),()->{
+            if(pageDraft()!=draft||!resumed)return;
+            long now=System.currentTimeMillis();AlarmTime.Preview candidate=alarmCandidate(draft,now);
+            String currentId=AlarmScheduler.planIdentity(this);
+            if(!AlarmEditorReview.samePlan(draft.getString("prior"),currentId)
+                    ||!AlarmEditorReview.matches(draft.getLong("at"),draft.getString("zone"),draft.getBoolean("reviewDawn"),candidate,now,draft.getBoolean("dawn"))){
+                draft.putString("prior",currentId);reviewAlarmDraft(draft);showPreview.run();
+                text(error,"План, время или часовой пояс изменились. Проверь новый план и подтверди ещё раз.");return;
             }
-            if(service==null){text(planned,"Проигрыватель ещё подключается. Попробуй снова.");return;}
-            if(service.snapshot().masterVolume==0f){text(planned,"Общая громкость Stillwave 0%. Подними её в настройках, чтобы будильник было слышно.");return;}
-            int id=scenes.getSelectedItemPosition(),targetGain=gain.getProgress();
-            if(id<0||id>=ALARM_IDS.length){toast("Выбери сцену пробуждения");return;}
-            if(AlarmScheduler.scheduleAt(this,preview[0],ALARM_IDS[id],targetGain/100f,music.getProgress()/100f,dawn.isChecked())){
-                ui.edit().putInt("alarmH",h).putInt("alarmM",m).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music.getProgress()).putBoolean("alarmDawn",dawn.isChecked()).apply();
-                confirm.dismiss();alarmChanged();
-                if(AlarmScheduler.hasDawn(this))offerNight(preview[0].at);
-                else toast("Будильник установлен: "+alarmClock(preview[0].at)+(dawn.isChecked()?". Уже меньше 5 минут: без рассвета.":""));
-            }else if(!preview[0].confirmable(System.currentTimeMillis(),java.time.ZoneId.systemDefault())){
-                preview[0]=AlarmTime.preview(System.currentTimeMillis(),java.time.ZoneId.systemDefault(),h,m);
-                text(planned,alarmPreviewText(preview[0],dawn.isChecked(),true));
-            }else{toast("Не удалось поставить будильник. Проверь разрешение.");alarmChanged();}
-        }));confirm.show();
+            if(service==null||service.snapshot().masterVolume==0f||!AlarmScheduler.canSchedule(this)){text(error,"Будильник не установлен. Проверь предупреждение выше.");return;}
+            int id=scenes.getSelectedItemPosition(),targetGain=draft.getInt("gain",55),music=draft.getInt("music",50);
+            if(id<0||id>=ALARM_IDS.length){text(error,"Выбери сцену пробуждения.");return;}
+            if(AlarmScheduler.scheduleReviewedAt(this,candidate,ALARM_IDS[id],targetGain/100f,music/100f,draft.getBoolean("reviewDawn"),currentId)){
+                ui.edit().putInt("alarmH",draft.getInt("h")).putInt("alarmM",draft.getInt("m")).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music).putBoolean("alarmDawn",draft.getBoolean("dawn")).apply();
+                closePage();alarmChanged();
+                if(AlarmScheduler.hasDawn(this))offerNight(candidate.at);
+                else toast("Будильник установлен: "+alarmClock(candidate.at)+(draft.getBoolean("dawn")?". Только основной сигнал.":""));
+            }else{
+                long failedAt=System.currentTimeMillis();AlarmTime.Preview failedCandidate=alarmCandidate(draft,failedAt);
+                if(!AlarmEditorReview.matches(draft.getLong("at"),draft.getString("zone"),draft.getBoolean("reviewDawn"),failedCandidate,failedAt,draft.getBoolean("dawn"))){
+                    reviewAlarmDraft(draft);showPreview.run();text(error,"Время изменилось. Проверь новый план и подтверди ещё раз.");
+                }else text(error,"Не удалось установить будильник. Проверь состояние плана и разрешение Android.");
+                alarmChanged();
+            }
+        });
+        add(f,action[0]);gap(f,8);add(f,wordButton("Назад без изменений",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
+        Runnable update=()->{
+            long at=AlarmScheduler.nextAt(this);boolean permitted=AlarmScheduler.canSchedule(this);
+            String issue=at<=0?AlarmScheduler.finalIssue(this):"";
+            text(current,at>0?"Сейчас установлен: "+alarmClock(at):"Сейчас будильник не установлен"+(issue.isEmpty()?"":"\nПоследний запуск: "+issue));
+            permission.setVisibility(!permitted?View.VISIBLE:View.GONE);
+            boolean ready=service!=null&&service.snapshot().masterVolume>0f&&permitted;
+            text(availability,!permitted?"Нужно разрешение Android. Возвращение из настроек не установит будильник автоматически.":service==null?"Проигрыватель ещё подключается.":!ready?"Общая громкость Stillwave 0%. Подними её в настройках, чтобы будильник было слышно.":"");
+            String title=at>0?"Заменить будильник":"Установить будильник";
+            text((TextView)action[0].getChildAt(0),title);if(!title.contentEquals(action[0].getContentDescription()))action[0].setContentDescription(title);action[0].setEnabled(ready);
+        };
+        update.run();pageRefresh(update);
+    }
+    private void addAlarmSlider(LinearLayout f,Bundle draft,String key,String title,int min,int max,int fallback,int tint){
+        TextView label=tx("",15,color(R.color.sw_on_surface),true);add(f,label);
+        SeekBar slider=new MaterialSlider(this,tint);slider.setContentDescription(title);slider.setMin(min);slider.setMax(max);slider.setProgress(draft.getInt(key,fallback));add(f,slider);
+        text(label,title+": "+slider.getProgress()+"%");
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int p,boolean u){draft.putInt(key,p);text(label,title+": "+p+"%");}
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onStopTrackingTouch(SeekBar s){}
+        });
     }
     private void offerNight(long at){
+        final String id=AlarmScheduler.planIdentity(this);final PlaybackService expected=service;
         dialog("Будильник установлен: "+alarmClock(at))
             .setMessage("Рассвет начнётся в "+alarmClock(at-AlarmTime.LEAD)+". Android может показать его как ближайший будильник, но время подъёма не изменилось. До рассвета приложение не запустит звук само. Если хочешь ночной фон, включи сцену «Сон» сейчас: она заменит текущий микс и таймер. В начале фон плавно станет тише (до 20 минут), затем останется ровным и стихнет перед рассветом. Пауза ночью выключит фон, но оставит утренний будильник.")
             .setNegativeButton("Только будильник",null)
             .setPositiveButton("Включить «Сон»",(a,b)->{
-                if(service==null||!service.startNightUntilDawn(at))toast("Ночной фон не включён. Проверь время и громкость.");
+                if(!resumed||expected==null||service!=expected||id==null||!AlarmEditorReview.samePlan(id,AlarmScheduler.planIdentity(this))||!expected.startNightUntilDawn(at))
+                    toast("Ночной фон не включён. Проверь время и громкость.");
                 else refresh();
             }).show();
-    }
-    private String alarmPreviewText(AlarmTime.Preview p,boolean dawn,boolean updated){
-        String plan="Сигнал: "+alarmClock(p.at)+", один раз.";
-        if(dawn)plan+=p.at-AlarmTime.LEAD>System.currentTimeMillis()?" Тихий рассвет с "+alarmClock(p.at-AlarmTime.LEAD)+". Пауза во время рассвета отменяет и сигнал.":" До сигнала меньше 5 минут: прозвучит только основной будильник.";
-        return (updated?"Время или часовой пояс изменились. Подтверди новый план ещё раз.\n":"")+plan
-            +" После перезагрузки установи заново. Громкость медиа не меняется. Для важного подъёма используй и системные «Часы».";
     }
     /** Quick plays and management use the existing on-device preferences, not another store. */
     private void showCollection(){collectionPage(false);}
@@ -1347,61 +1454,130 @@ public final class MainActivity extends Activity {
         timerEditorActions(content,draft,"Начать сценарий",()->{int minutes=validatedMinutes(field,1,120);if(minutes<0)return;service.setScenario(plan,minutes);service.play();closePage();refresh();});
     }
     private String clockMinute(int value){return String.format(Locale.ROOT,"%02d:%02d",value/60,value%60);}
-    private Part timeField(String label,int[] schedule,int i){
-        Part btn=wordButton(label+" · "+clockMinute(schedule[i]),color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{});
-        btn.setOnClickListener(v->{
-            TimePickerDialog pick=new TimePickerDialog(this,(view,h,m)->{
-                schedule[i]=h*60+m;String title=label+" · "+clockMinute(schedule[i]);text((TextView)btn.getChildAt(0),title);btn.setContentDescription(title);
-            },schedule[i]/60,schedule[i]%60,true);pick.setTitle(label);pick.show();
-        });
-        return btn;
+    private Bundle autoEditorDraft(){
+        if(!pages.isEmpty()&&pages.get(pages.size()-1).key.equals("auto"))return pageDraft();
+        if(pendingPages!=null&&!pendingPages.isEmpty()){
+            Bundle entry=pendingPages.get(pendingPages.size()-1);
+            if("auto".equals(entry.getString("key")))return entry.getBundle("draft");
+        }
+        return null;
+    }
+    private EditText autoTimeField(LinearLayout container,Bundle draft,String key,String label){
+        add(container,tx(label+" · ЧЧ:ММ",15,color(R.color.sw_on_surface),true));
+        EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
+        field.setText(draft.getString(key));field.setContentDescription(label+", ЧЧ:ММ");field.setMinimumHeight(d(56));add(container,field);
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){draft.putString(key,s.toString());field.setError(null);}
+            public void afterTextChanged(android.text.Editable s){}
+        });return field;
     }
     private void autoDialog(){
         PlaybackService.State state=service==null?null:service.snapshot();if(state==null||state.waking)return;
-        LinearLayout form=fields();Switch enabled=styledSwitch("Автоматический выбор сцены");enabled.setText("Автоматический выбор сцены");enabled.setChecked(state.smartAuto);add(form,enabled);
-        add(form,tx("По местному времени Stillwave выберет фон для дня, отдыха или сна. Кнопка «Слушать» остаётся за тобой. Выбор сцены вручную выключает Авто.",14,color(R.color.sw_muted),false));
-        gap(form,14);add(form,eyebrow("МОЙ РЕЖИМ"));gap(form,5);
-        int[] schedule={state.bedtimeMinute,state.wakeMinute};
-        LinearLayout times=adaptiveRow();addShortcut(times,timeField("Ложусь",schedule,0));addShortcut(times,timeField("Встаю",schedule,1));add(form,times);
-        gap(form,4);add(form,tx("Расписание меняет фон, но не ставит будильник.",13,color(R.color.sw_muted),false));
-        gap(form,12);Switch light=styledSwitch("Учитывать освещение");light.setText("Учитывать освещение");light.setChecked(state.autoLight);light.setEnabled(state.autoLightAvailable||state.autoLight);add(form,light);
-        if(!state.autoLightAvailable)add(form,tx("Датчик освещения недоступен. Авто может работать по расписанию.",13,color(R.color.sw_muted),false));
-        Switch movement=styledSwitch("Учитывать шаги");movement.setText("Учитывать шаги");movement.setChecked(state.autoMovement);movement.setEnabled(!autoPermissionPending&&(state.autoMovement||stepHardware||state.stepAvailable));add(form,movement);
-        boolean canLight=state.autoLightAvailable||state.autoLight,canMove=state.autoMovement||stepHardware||state.stepAvailable;
-        if(!canMove)add(form,tx("Датчик шагов не найден. Авто работает и без него.",13,color(R.color.sw_muted),false));
-        Runnable sensors=()->{light.setEnabled(enabled.isChecked()&&canLight);movement.setEnabled(enabled.isChecked()&&canMove&&!autoPermissionPending);};
-        sensors.run();enabled.setOnCheckedChangeListener((btn,on)->sensors.run());
-        add(form,tx("Датчики необязательны. Без GPS, микрофона и записи маршрута.",13,color(R.color.sw_muted),false));
-        AlertDialog dlg=dialog("Авто").setView(scrollForm(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
-        dlg.setOnShowListener(x->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(schedule[0]==schedule[1]){toast("Укажи разное время сна и подъёма");return;}
-            if(service==null||service.snapshot().waking){dlg.dismiss();toast("Настройки не изменены");return;}
-            boolean on=enabled.isChecked(),track=movement.isChecked();
-            service.setAutoSchedule(schedule[0],schedule[1]);service.setAutoLight(light.isChecked());
-            service.setSmartAuto(on);dlg.dismiss();
-            if(!track)service.setAutoMovement(false);
-            else if(on&&hasStepPermission()){if(!service.setAutoMovement(true))toast("Датчик шагов недоступен.");}
-            else if(on&&!autoPermissionPending){autoPermissionPending=true;requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},AUTO_STEP_REQUEST);}
-            refresh();
-        }));dlg.show();
+        Bundle draft=new Bundle();draft.putBoolean("autoOn",state.smartAuto);draft.putBoolean("light",state.autoLight);draft.putBoolean("movement",state.autoMovement);
+        draft.putString("bed",clockMinute(state.bedtimeMinute));draft.putString("wake",clockMinute(state.wakeMinute));
+        showPage("auto","Авто",draft,this::buildAutoEditor);
     }
-    private void statsDialog(){
-        if(service==null)return;LinearLayout form=fields();
-        Switch collect=styledSwitch("Считать время прослушивания");collect.setText("Считать время прослушивания");collect.setChecked(service.listeningStatsEnabled());add(form,collect);gap(form,7);
-        add(form,tx("Только на этом устройстве. Только время воспроизведения по сценам: без пауз, подготовки звука и полностью заглушённого микса. Громкость телефона не проверяется.",14,color(R.color.sw_muted),false));gap(form,13);
-        TextView totals=tx("",16,color(R.color.sw_on_surface),false);add(form,totals);gap(form,9);
+    private void buildAutoEditor(LinearLayout content,Bundle draft){
+        LinearLayout choosing=box(color(R.color.sw_surface),18);
+        Switch enabled=styledSwitch("Выбирать сцену автоматически");enabled.setText("Выбирать сцену автоматически");enabled.setChecked(draft.getBoolean("autoOn"));add(choosing,enabled);
+        add(choosing,tx("Сцена зависит от местного времени. Вручную выбранная сцена выключает Авто. Таймер, сценарий и пробуждение временно приостанавливают Авто.",14,color(R.color.sw_muted),false));
+        gap(choosing,6);TextView reason=tx("",13,color(R.color.sw_muted),false);add(choosing,reason);add(content,choosing);
+        gap(content,12);add(content,eyebrow("РАСПИСАНИЕ"));gap(content,6);
+        LinearLayout schedule=box(color(R.color.sw_surface),18);
+        LinearLayout times=adaptiveRow();LinearLayout bedWrap=col(),wakeWrap=col();
+        EditText bedtime=autoTimeField(bedWrap,draft,"bed","Ложусь"),wake=autoTimeField(wakeWrap,draft,"wake","Встаю");
+        addShortcut(times,bedWrap);addShortcut(times,wakeWrap);add(schedule,times);
+        add(schedule,tx("Не ставит будильник и не запускает звук. Адаптация по времени суток в микшере меняет только баланс текущей сцены, не саму сцену. Ручные уровни сохраняются.",13,color(R.color.sw_muted),false));add(content,schedule);
+        gap(content,12);add(content,eyebrow("ДАТЧИКИ"));gap(content,6);LinearLayout sensors=box(color(R.color.sw_surface),18);
+        Switch light=styledSwitch("Учитывать освещение");light.setText("Учитывать освещение");light.setChecked(draft.getBoolean("light"));add(sensors,light);
+        TextView lightNote=tx("",13,color(R.color.sw_muted),false);add(sensors,lightNote);
+        Switch movement=styledSwitch("Учитывать шаги");movement.setText("Учитывать шаги");movement.setChecked(draft.getBoolean("movement"));add(sensors,movement);
+        TextView stepNote=tx("",13,color(R.color.sw_muted),false);add(sensors,stepNote);
+        gap(sensors,6);add(sensors,tx("Датчики необязательны. Без GPS, микрофона и записи маршрута.",13,color(R.color.sw_muted),false));add(content,sensors);
+        gap(content,14);Part save=wordButton("Сохранить Авто",color(R.color.sw_primary),color(R.color.sw_on_accent),()->{
+            if(pageDraft()!=draft||service==null||service.snapshot().waking||autoPermissionToken!=null)return;
+            int bed=AutoEditorDraft.minute(draft.getString("bed")),rise=AutoEditorDraft.minute(draft.getString("wake"));
+            if(bed<0){bedtime.setError("Введите время ЧЧ:ММ");bedtime.requestFocus();return;}
+            if(rise<0||!AutoEditorDraft.valid(draft.getString("bed"),draft.getString("wake"))){wake.setError(rise<0?"Введите время ЧЧ:ММ":"Укажите разное время сна и подъёма");wake.requestFocus();return;}
+            PlaybackService.State live=service.snapshot();boolean on=draft.getBoolean("autoOn");
+            // Disable first when requested, so updating a disabled schedule cannot cause an Auto scene change.
+            if(!on)service.setSmartAuto(false);
+            service.setAutoSchedule(bed,rise);service.setAutoLight(draft.getBoolean("light")&&(live.autoLightAvailable||live.autoLight));
+            boolean track=draft.getBoolean("movement");
+            if(!track)service.setAutoMovement(false);
+            else if(hasStepPermission()){if(!service.setAutoMovement(true)&&on){service.setAutoMovement(false);toast("Датчик шагов недоступен. Авто работает по расписанию.");}}
+            else if(on){service.setAutoMovement(false);toast("Нет доступа к шагам. Авто работает по расписанию.");}
+            if(on)service.setSmartAuto(true);
+            closePage();
+        });add(content,save);gap(content,8);add(content,wordButton("Отмена",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
+        final boolean[] rendering={false};
         Runnable update=()->{
-            if(service==null){text(totals,"Проигрыватель отключён");return;}
-            long sum=0;StringBuilder lines=new StringBuilder();
-            for(String key:ListeningLedger.KEYS){long ms=service.listeningMillis(key);sum+=ms;
-                if(ms>0)lines.append("\n").append(key.equals("wake")?"Пробуждение":NAMES[sceneIndex(key)]).append(" · ").append(listened(ms));}
-            text(totals,"Всего · "+listened(sum)+lines);
-        };update.run();
-        collect.setOnCheckedChangeListener((btn,on)->{if(service!=null){service.setListeningStats(on);update.run();refresh();}});
-        Part erase=wordButton("Очистить статистику",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->dialog("Очистить статистику?").setMessage("Время всех сцен обнулится. Миксы и избранное останутся.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(a,i)->{if(service!=null){service.clearListeningStats();update.run();}}).show());add(form,erase);
-        AlertDialog dlg=dialog("Статистика прослушивания").setView(scrollForm(form)).setPositiveButton("Закрыть",null).create();
-        Runnable ticker=new Runnable(){public void run(){if(dlg.isShowing()){update.run();handler.postDelayed(this,1000);}}};
-        dlg.setOnDismissListener(a->handler.removeCallbacks(ticker));dlg.show();handler.postDelayed(ticker,1000);
+            PlaybackService.State live=service==null?null:service.snapshot();boolean ready=live!=null&&!live.waking,active=draft.getBoolean("autoOn"),permitted=hasStepPermission();
+            boolean lightAvailable=live!=null&&live.autoLightAvailable,stepAvailable=live!=null&&live.stepAvailable;
+            boolean stepHardwarePresent=stepHardware||stepAvailable,waiting=autoPermissionToken!=null;
+            rendering[0]=true;enabled.setEnabled(ready);bedtime.setEnabled(ready);wake.setEnabled(ready);
+            light.setEnabled(ready&&active&&(lightAvailable||draft.getBoolean("light")));
+            movement.setEnabled(ready&&active&&!waiting&&(stepAvailable||!permitted&&stepHardwarePresent||draft.getBoolean("movement")));
+            movement.setChecked(draft.getBoolean("movement"));rendering[0]=false;
+            text(reason,live==null?"Подключение…":live.smartAuto?live.autoReason:"Авто выключен. Сцену выбираешь ты.");
+            text(lightNote,live==null?"Подключение…":lightAvailable?"По желанию.":"Датчик недоступен. Авто работает по расписанию.");
+            text(stepNote,live==null?"Подключение…":waiting?"Ожидание разрешения Android…":!stepHardwarePresent||permitted&&!stepAvailable?"Датчик недоступен. Авто работает по расписанию.":!permitted?"Требуется разрешение Android на физическую активность.":"Разрешение получено; изменения вступят в силу после сохранения.");
+            save.setEnabled(ready&&!waiting);
+        };
+        enabled.setOnCheckedChangeListener((btn,on)->{if(rendering[0])return;draft.putBoolean("autoOn",on);if(!on){draft.remove("permissionToken");}update.run();});
+        light.setOnCheckedChangeListener((btn,on)->{if(!rendering[0])draft.putBoolean("light",on);});
+        movement.setOnCheckedChangeListener((btn,on)->{
+            if(rendering[0])return;
+            if(!on||hasStepPermission()){draft.putBoolean("movement",on);if(!on){draft.remove("permissionToken");}update.run();return;}
+            if(service==null||service.snapshot().waking||!draft.getBoolean("autoOn")||!stepHardware||autoPermissionToken!=null){update.run();return;}
+            autoPermissionToken=UUID.randomUUID().toString();draft.putString("permissionToken",autoPermissionToken);update.run();
+            requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},AUTO_STEP_REQUEST);
+        });
+        update.run();pageRefresh(update);
+    }
+    private void statsDialog(){showPage("stats","Статистика прослушивания",null,this::buildStatsPage);}
+    private void buildStatsPage(LinearLayout form,Bundle draft){
+        LinearLayout opt=box(color(R.color.sw_surface),20);
+        Switch collect=styledSwitch("Считать время прослушивания");collect.setText("Считать время прослушивания");add(opt,collect);
+        gap(opt,5);add(opt,tx("Только на этом устройстве. Учитывается воспроизведение без пауз, подготовки звука и полностью заглушённых миксов.",14,color(R.color.sw_muted),false));
+        gap(opt,8);add(opt,tx("Системная громкость не проверяется. Истории отдельных сеансов нет.",13,color(R.color.sw_muted),false));add(form,opt);
+        gap(form,14);LinearLayout totalsCard=box(color(R.color.sw_surface),20);add(form,totalsCard);
+        TextView totals=tx("",20,color(R.color.sw_on_surface),true);add(totalsCard,totals);
+        TextView notice=tx("",14,color(R.color.sw_muted),false);gap(totalsCard,6);add(totalsCard,notice);
+        TextView[] values=new TextView[ListeningLedger.KEYS.length];
+        for(int i=0;i<values.length;i++){
+            String key=ListeningLedger.KEYS[i];gap(totalsCard,12);LinearLayout line=row();
+            weight(line,tx("wake".equals(key)?"Пробуждение":NAMES[sceneIndex(key)],15,color(R.color.sw_on_surface),false),WR);
+            values[i]=tx("—",15,color(R.color.sw_on_surface),true);line.addView(values[i],lp(WR,WR));add(totalsCard,line);
+        }
+        final boolean[] syncingStats={false};final long[] total={0L};
+        final Runnable[] updateRef={null};
+        gap(totalsCard,16);Part erase=wordButton("Очистить статистику",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
+            final PlaybackService expected=service;if(expected==null||total[0]<=0)return;
+            dialog("Очистить статистику?").setMessage("Время всех сцен обнулится. Миксы и избранное останутся.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Очистить",(a,i)->{
+                    if(service==expected){expected.clearListeningStats();updateRef[0].run();refresh();}
+                    else toast("Проигрыватель изменился. Повтори действие.");
+                }).show();
+        });add(totalsCard,erase);
+        Runnable update=()->{
+            PlaybackService current=service;syncingStats[0]=true;
+            collect.setEnabled(current!=null);if(current!=null)collect.setChecked(current.listeningStatsEnabled());
+            syncingStats[0]=false;long sum=0L;
+            for(int i=0;i<values.length;i++){
+                long ms=current==null?0:current.listeningMillis(ListeningLedger.KEYS[i]);sum+=ms;
+                text(values[i],current==null?"—":listened(ms));
+            }
+            total[0]=sum;text(totals,"Всего: "+(current==null?"—":listened(sum)));
+            text(notice,current==null?"Проигрыватель отключён":sum==0?"Данных пока нет.":"Итоги на устройстве.");
+            erase.setEnabled(current!=null&&sum>0);erase.setAlpha(erase.isEnabled()?1f:.5f);
+        };
+        updateRef[0]=update;collect.setOnCheckedChangeListener((btn,on)->{
+            if(syncingStats[0])return;PlaybackService current=service;
+            if(current!=null){current.setListeningStats(on);refresh();}else update.run();
+        });
+        update.run();pageRefresh(update);
     }
     private String listened(long ms){long sec=ms/1000;return sec<60?sec+" с":sec<3600?sec/60+" мин":sec/3600+" ч "+(sec/60)%60+" мин";}
     private void saveDialog(){
@@ -1447,50 +1623,92 @@ public final class MainActivity extends Activity {
     private void saveMix(String name,String val){
         mixes.edit().putString(name,val).apply();toast("Сохранено: "+name);closePage();
     }
-    private void showSettings(){
-        final boolean wasPad=MixerPresentation.isPad(ui);
-        LinearLayout form=fields();add(form,eyebrow("ВИД МИКШЕРА"));gap(form,5);
+    private void showSettings(){showPage("settings","Настройки",null,this::buildSettingsPage);}
+    private void settingsHeading(LinearLayout form,String title){TextView h=tx(title,18,color(R.color.sw_on_surface),true);if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);add(form,h);gap(form,8);}
+    private void buildSettingsPage(LinearLayout form,Bundle draft){
+        settingsHeading(form,"Воспроизведение");
+        LinearLayout output=box(color(R.color.sw_surface),20);add(form,output);
+        Switch concurrent=styledSwitch("Совместное воспроизведение");concurrent.setText("Совместное воспроизведение");add(output,concurrent);
+        add(output,tx("Можно слушать вместе с музыкой или видео. Во время звонков Android может приглушить звук. Отключение наушников всё равно ставит Stillwave на паузу.",14,color(R.color.sw_muted),false));
+        gap(output,16);
+        TextView masterLabel=tx("",16,color(R.color.sw_on_surface),true);add(output,masterLabel);
+        MaterialSlider master=new MaterialSlider(this,color(R.color.sw_primary));master.setMax(100);
+        master.setContentDescription("Общая громкость Stillwave");add(output,master);
+        TextView masterHint=tx("",13,color(R.color.sw_muted),false);add(output,masterHint);gap(output,6);
+        add(output,tx("Меняет только звук Stillwave, включая пробуждение. Не меняет системную громкость.",13,color(R.color.sw_muted),false));
+        final class MasterControls implements SeekBar.OnSeekBarChangeListener,Runnable {
+            boolean syncingControls,tracking,cancelled;PlaybackService dragService;
+            @Override public void run(){
+                PlaybackService current=service;PlaybackService.State state=current==null?null:current.snapshot();
+                syncingControls=true;concurrent.setEnabled(state!=null);master.setEnabled(state!=null);
+                if(state==null){
+                    if(tracking&&dragService!=current)dragService=null;
+                    master.setProgress(0);text(masterLabel,"Громкость Stillwave · —");
+                    text(masterHint,"Проигрыватель отключён. Значение неизвестно.");masterHint.setTextColor(color(R.color.sw_muted));
+                }else{
+                    concurrent.setChecked(state.sharedAudio);
+                    if(!tracking||dragService!=current)master.setProgress(Math.round(state.masterVolume*100));
+                    updateMasterText(masterLabel,masterHint,Math.round(state.masterVolume*100));
+                }
+                syncingControls=false;
+            }
+            void apply(int progress){
+                if(!master.isAttachedToWindow()||!master.isShown()||service==null){run();return;}
+                requestMasterVolume(progress,this);
+            }
+            @Override public void onProgressChanged(SeekBar s,int progress,boolean user){
+                if(!user||syncingControls)return;
+                if(tracking){if(dragService==null||dragService!=service)return;if(progress!=0)apply(progress);}
+                else apply(progress);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s){tracking=true;cancelled=false;dragService=service;}
+            @Override public void onStopTrackingTouch(SeekBar s){
+                boolean valid=!cancelled&&dragService!=null&&dragService==service;tracking=false;dragService=null;
+                if(valid&&s.getProgress()==0)apply(0);else run();
+            }
+        }
+        MasterControls controls=new MasterControls();master.setOnSeekBarChangeListener(controls);
+        master.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_CANCEL)controls.cancelled=true;return false;});
+        concurrent.setOnCheckedChangeListener((v,on)->{
+            if(controls.syncingControls)return;PlaybackService current=service;
+            if(current!=null){current.setSharedAudio(on);PlaybackService.State state=current.snapshot();if(state.error!=null&&!state.error.isEmpty())toast(state.error);}
+            controls.run();refresh();
+        });
+        gap(form,18);settingsHeading(form,"Вид микшера");LinearLayout mixer=box(color(R.color.sw_surface),20);add(form,mixer);
         RadioGroup choices=new RadioGroup(this);choices.setOrientation(RadioGroup.VERTICAL);
         RadioButton detailed=new RadioButton(this),balance=new RadioButton(this);
         RadioButton[] options={detailed,balance};String[] titles={"Подробный — все уровни отдельно","Баланс — двумерный регулятор"};
         for(int i=0;i<options.length;i++){RadioButton option=options[i];option.setId(View.generateViewId());option.setText(titles[i]);option.setTextColor(color(R.color.sw_on_surface));option.setTextSize(15);option.setMinHeight(d(48));choices.addView(option,new RadioGroup.LayoutParams(FULL,WR));}
-        add(form,choices);choices.check(wasPad?balance.getId():detailed.getId());
-        choices.setOnCheckedChangeListener((g,id)->MixerPresentation.setPad(ui,id==balance.getId()));
-        gap(form,14);add(form,eyebrow("ВОСПРОИЗВЕДЕНИЕ"));gap(form,6);
-        LinearLayout sharing=row();TextView name=tx("Совместное воспроизведение",16,color(R.color.sw_on_surface),true);weight(sharing,name,WR);
-        Switch concurrent=new Switch(this);concurrent.setTrackTintList(null);concurrent.setThumbTintList(null);concurrent.setTrackResource(R.drawable.sw_switch_track);concurrent.setThumbResource(R.drawable.sw_switch_thumb);concurrent.setSplitTrack(false);concurrent.setSwitchMinWidth(d(52));concurrent.setMinimumHeight(d(48));concurrent.setContentDescription("Совместное воспроизведение с другими приложениями");sharing.addView(concurrent,lp(WR,WR));add(form,sharing);
-        add(form,tx("Можно слушать вместе с музыкой или видео. Во время звонков Android может приглушить звук. Отключение наушников всё равно ставит Stillwave на паузу.",13,color(R.color.sw_muted),false));gap(form,16);
-        TextView masterLabel=tx("",16,color(R.color.sw_on_surface),true);add(form,masterLabel);
-        MaterialSlider master=new MaterialSlider(this,color(R.color.sw_primary));master.setMax(100);master.setContentDescription("Общая громкость Stillwave");add(form,master);
-        TextView masterHint=tx("",13,color(R.color.sw_muted),false);add(form,masterHint);
-        PlaybackService.State state=service==null?null:service.snapshot();
-        concurrent.setEnabled(state!=null);master.setEnabled(state!=null);
-        concurrent.setChecked(state!=null&&state.sharedAudio);master.setProgress(state==null?100:Math.round(state.masterVolume*100));
-        updateMasterText(masterLabel,masterHint,master.getProgress());
-        if(state==null)text(masterHint,"Проигрыватель ещё подключается. Открой настройки ещё раз.");
-        concurrent.setOnCheckedChangeListener((v,on)->{if(service!=null){service.setSharedAudio(on);PlaybackService.State current=service.snapshot();if(concurrent.isChecked()!=current.sharedAudio)concurrent.setChecked(current.sharedAudio);if(current.error!=null&&!current.error.isEmpty())toast(current.error);refresh();}else{concurrent.setEnabled(false);master.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}});
-        master.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&service!=null){service.setMasterVolume(progress/100f);updateMasterText(masterLabel,masterHint,progress);refresh();}else if(user){master.setEnabled(false);concurrent.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}}
-            public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
+        add(mixer,choices);choices.check(MixerPresentation.isPad(ui)?balance.getId():detailed.getId());
+        choices.setOnCheckedChangeListener((g,id)->{
+            boolean padMode=id==balance.getId();if(MixerPresentation.isPad(ui)==padMode)return;
+            MixerPresentation.setPad(ui,padMode);
+            if(tab==1){scrollPositions[tab]=scroll.getScrollY();build();}
         });
-        gap(form,14);add(form,eyebrow("ЛИЧНОЕ"));gap(form,5);
-        Part stats=wordButton("Статистика прослушивания",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(this::statsDialog));add(form,stats);
-        Part openMixer=wordButton("Открыть микшер",color(R.color.sw_surface),color(R.color.sw_secondary),()->{});add(form,openMixer);
-        AlertDialog settings=dialog("Настройки").setView(scrollForm(form)).setNeutralButton("О приложении",(a,i)->showAbout()).setPositiveButton("Готово",null).create();
-        openMixer.setOnClickListener(v->{settings.dismiss();go(1);});
-        settings.setOnDismissListener(a->{if(wasPad!=MixerPresentation.isPad(ui)){scrollPositions[tab]=scroll.getScrollY();build();}});settings.show();
+        gap(mixer,8);add(mixer,wordButton("Открыть микшер",color(R.color.sw_surface_high),color(R.color.sw_secondary),()->go(1)));
+        gap(form,18);settingsHeading(form,"Приложение");LinearLayout app=box(color(R.color.sw_surface),20);add(form,app);
+        SceneEntry stats=new SceneEntry("timer","Статистика прослушивания","Добровольно, без истории сеансов",this::statsDialog);add(app,stats);
+        sceneDivider(app);add(app,new SceneEntry("info","О приложении","Stillwave Beta "+appVersion(),this::showAbout));
+        Runnable update=()->{controls.run();stats.setEnabled(service!=null);stats.setAlpha(service==null?.5f:1f);};
+        update.run();pageRefresh(update);
     }
     private void updateMasterText(TextView label,TextView hint,int progress){
         text(label,"Громкость Stillwave · "+progress+"%");
-        text(hint,progress==0?"Внимание: при 0% не будет слышно и будильник Stillwave. Громкость телефона не изменяется.":"Меняет только звук Stillwave, включая пробуждение. Не меняет системную громкость.");
+        text(hint,progress==0?"Внимание: при 0% не будет слышно и будильник Stillwave.":"");
         hint.setTextColor(color(progress==0?R.color.sw_primary:R.color.sw_muted));
     }
-    private void showAbout(){
-        dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация баланса учитывает местное время. В сцене «Прогулка» можно отдельно разрешить датчик шага для подбора темпа, без записи маршрута. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();
-    }
-    private void credits(){
+    private String appVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){return "—";}}
+    private void showAbout(){showPage("about","О приложении",null,(form,draft)->{
+        LinearLayout info=box(color(R.color.sw_surface),20);add(form,info);
+        LinearLayout brand=row();brand.addView(new Glyph(this,"brand",color(R.color.sw_primary)),lp(28,28));gap(brand,8);weight(brand,tx("Stillwave",24,color(R.color.sw_on_surface),true),WR);add(info,brand);
+        gap(info,8);add(info,tx("Версия "+appVersion()+" Beta · DOMC",15,color(R.color.sw_muted),false));gap(info,12);
+        add(info,tx("Независимая студия фоновых звуков. Все записи и сохранённые миксы находятся на устройстве, без аккаунта и сети.",15,color(R.color.sw_on_surface),false));
+        gap(info,12);add(info,tx("Адаптация баланса учитывает местное время. Датчик шага используется только с разрешения, без записи маршрута. Микрофон и геолокация не нужны. Регулируй громкость комфортно. Stillwave не является медицинским устройством.",15,color(R.color.sw_on_surface),false));
+        gap(form,14);LinearLayout attribution=box(color(R.color.sw_surface),20);add(form,attribution);add(attribution,new SceneEntry("info","Источники звуков","Авторство и лицензии",this::credits));
+    });}
+    private void credits(){showPage("credits","Источники звуков",null,(form,draft)->{
         String s="Информация о происхождении записей не найдена.";int id=getResources().getIdentifier("sound_credits","raw",getPackageName());
         if(id!=0)try(BufferedReader br=new BufferedReader(new InputStreamReader(getResources().openRawResource(id),"UTF-8"))){StringBuilder b=new StringBuilder();String line;while((line=br.readLine())!=null)b.append(line).append('\n');s=b.toString().trim();}catch(IOException ignored){}
-        LinearLayout f=fields();TextView v=tx(s,14,color(R.color.sw_on_surface),false);v.setTextIsSelectable(true);add(f,v);dialog("Источники звуков").setView(scrollForm(f)).setPositiveButton("Закрыть",null).show();
-    }
+        LinearLayout info=box(color(R.color.sw_surface),20);TextView v=tx(s,14,color(R.color.sw_on_surface),false);v.setTextIsSelectable(true);add(info,v);add(form,info);
+    });}
 }
