@@ -1,20 +1,17 @@
 package io.domc.stillwave;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -35,7 +32,6 @@ final class BalanceMixerView extends LinearLayout {
     private final TextView[] edges=new TextView[4],captions=new TextView[4];
     private final MaterialSlider[] sliders=new MaterialSlider[4];
     private final LinearLayout exact;
-    private final Button disclosure;
     private final int surface,raised,text,muted,primary,secondary,track,marked;
     private long revision=Long.MIN_VALUE, generation;
     private boolean known;
@@ -50,40 +46,28 @@ final class BalanceMixerView extends LinearLayout {
         primary=color(R.color.sw_primary);secondary=color(R.color.sw_secondary);
         track=color(R.color.sw_track);marked=color(R.color.sw_selected_surface);
         setOrientation(VERTICAL);setPadding(dp(12),dp(15),dp(12),dp(10));setBackground(shape(surface,24));
-        addView(label("Баланс звука",20,text,true),line());
-        TextView hint=label("Влево — белый шум, вправо — океан. Вверх и вниз — общая громкость генераторов сна и пробуждения. Четыре процента показывают отдельные уровни; точная настройка меняет каждый независимо.",14,muted,false);
+        addView(label("Точный баланс",20,text,true),line());
+        TextView hint=label("По горизонтали — шум ↔ океан. По вертикали — общая громкость обоих генераторов, не переход между ними. Проценты — отдельные уровни.",14,muted,false);
         hint.setPadding(0,dp(4),0,dp(8));addView(hint,line());
 
         for(int i=0;i<edges.length;i++){
             edges[i]=label("",13,i<2?primary:secondary,true);
             edges[i].setGravity(Gravity.CENTER);edges[i].setPadding(0,dp(3),0,dp(3));
         }
-        // Real wrapping TextViews outside the square, not clipped Canvas labels. The centre gets
-        // 58% of the available width even in a narrow split-screen or at large font scales.
+        TextView louder=label("↑ Генераторы громче",13,muted,false);louder.setGravity(Gravity.CENTER);addView(louder,line());
         addView(edges[BalanceAxes.SLEEP],line());
-        LinearLayout middle=new LinearLayout(context);middle.setOrientation(HORIZONTAL);middle.setGravity(Gravity.CENTER_VERTICAL);
-        middle.setLayoutDirection(LAYOUT_DIRECTION_LTR);pad=new Pad(context);
-        middle.addView(edges[BalanceAxes.WHITE],new LayoutParams(0,LayoutParams.WRAP_CONTENT,21));
-        middle.addView(pad,new LayoutParams(0,LayoutParams.WRAP_CONTENT,58));
-        middle.addView(edges[BalanceAxes.OCEAN],new LayoutParams(0,LayoutParams.WRAP_CONTENT,21));
-        addView(middle,line());addView(edges[BalanceAxes.WAKE],line());
+        pad=new Pad(context);
+        addView(new BalancePadLayout(context,edges[BalanceAxes.WHITE],pad,edges[BalanceAxes.OCEAN]),line());
+        addView(edges[BalanceAxes.WAKE],line());
+        TextView quieter=label("↓ Генераторы тише",13,muted,false);quieter.setGravity(Gravity.CENTER);addView(quieter,line());
 
-        exact=new LinearLayout(context);exact.setOrientation(VERTICAL);exact.setVisibility(GONE);
-        disclosure=new Button(context);
-        disclosure.setAllCaps(false);disclosure.setTextSize(14);disclosure.setMinHeight(dp(48));
-        disclosure.setTextColor(secondary);disclosure.setGravity(Gravity.CENTER);
-        disclosure.setBackground(new RippleDrawable(ColorStateList.valueOf(track),shape(raised,16),null));
-        disclosure.setText("Точная настройка · 4 слоя");
-        disclosure.setOnClickListener(v->setExpanded(exact.getVisibility()!=VISIBLE));
-        addView(disclosure,line());
+        exact=new LinearLayout(context);exact.setOrientation(VERTICAL);
+        TextView separate=label("Отдельные уровни",16,text,true);separate.setPadding(0,dp(9),0,0);exact.addView(separate,line());
         for(int i=0;i<sliders.length;i++){
             captions[i]=label("",14,text,true);captions[i].setPadding(0,dp(7),0,0);
             exact.addView(captions[i],line());sliders[i]=slider(context,i);exact.addView(sliders[i],line());
         }
         addView(exact,line());setEditingEnabled(false);paintState();
-    }
-    private void setExpanded(boolean expand){
-        exact.setVisibility(expand?VISIBLE:GONE);disclosure.setText(expand?"Скрыть точную настройку":"Точная настройка · 4 слоя");
     }
     private MaterialSlider slider(Context context,int channel){
         MaterialSlider s=new MaterialSlider(context,channel<2?primary:secondary);
@@ -138,7 +122,7 @@ final class BalanceMixerView extends LinearLayout {
         if(changed){
             StringBuilder desc=new StringBuilder("Поле баланса. ");
             for(int i=0;i<edges.length;i++)desc.append(FULL[i]).append(": ").append(previous[i]).append(". ");
-            pad.setContentDescription(desc.append("Используйте стрелки или откройте точную настройку.").toString());
+            pad.setContentDescription(desc.append("Вверх или вниз — громкость обоих генераторов. Используйте стрелки или отдельные регуляторы ниже.").toString());
         }
         if(previousX!=axes.x()||previousY!=axes.y()||changed){previousX=axes.x();previousY=axes.y();pad.invalidate();}
     }
@@ -230,7 +214,7 @@ final class BalanceMixerView extends LinearLayout {
         @Override public boolean performClick(){super.performClick();return true;}
         @Override public boolean performAccessibilityAction(int action,Bundle args){
             if(action==AccessibilityNodeInfo.ACTION_CLICK && isEnabled()){
-                setExpanded(true);sliders[0].performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null);
+                sliders[0].performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null);
                 return true;
             }
             return super.performAccessibilityAction(action,args);
@@ -238,7 +222,7 @@ final class BalanceMixerView extends LinearLayout {
         @Override public boolean onKeyDown(int code,KeyEvent e){
             if(!isEnabled())return super.onKeyDown(code,e);
             if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER){
-                setExpanded(true);sliders[0].requestFocus();return true;
+                sliders[0].requestFocus();return true;
             }
             int dx=0,dy=0;
             switch(code){

@@ -106,7 +106,6 @@ public final class UiProbe extends Instrumentation {
                 chooseMode("Баланс — двумерный регулятор");
                 idle(this::checkSceneBalance);
                 idle(()->tap("Точный баланс четырёх дорожек"));
-                idle(this::checkPad);
                 idle(()->{
                     View tree=activity.getWindow().getDecorView();
                     for(int i=0;i<levels.length;i++){
@@ -115,6 +114,7 @@ public final class UiProbe extends Instrumentation {
                         require(((SeekBar)bar).getProgress()==levels[i],"Opening changed gain: "+faders[i]);
                     }
                 });
+                idle(this::checkPad);
             }finally{chooseMode("Подробный — все уровни отдельно");}
             idle(()->{
                 require(sliderCount(activity.getWindow().getDecorView())==18,"Did not restore list mode");
@@ -326,6 +326,9 @@ public final class UiProbe extends Instrumentation {
         require(field!=null&&field.isShown()&&Math.abs(field.getWidth()-field.getHeight())<=1&&field.getWidth()>=dp(96),"Context pad isn't square");
         String desc=field.getContentDescription().toString();
         require(desc.contains("Эмбиент")&&(desc.contains("Минимал-техно")||desc.contains("Lo-fi")),"Focus X axis");
+        TextView ambient=(TextView)prefix(tree,"Эмбиент\n",true);
+        TextView rhythmic=(TextView)prefix(tree,desc.contains("Lo-fi")?"Lo-fi\n":"Минимал-техно\n",true);
+        require(ambient!=null&&rhythmic!=null&&ambient.getText().toString().endsWith("%")&&rhythmic.getText().toString().endsWith("%"),"Missing real X endpoint proportions");
         View x=prefix(tree,"Эмбиент → ",false),y=find(tree,"Громкость генератора текущей сцены",false);
         require(x instanceof SeekBar&&x.isShown()&&x.getHeight()>=dp(48),"Missing precise X axis");
         require(y instanceof SeekBar&&y.isShown()&&y.getHeight()>=dp(48),"Missing precise music axis");
@@ -347,10 +350,15 @@ public final class UiProbe extends Instrumentation {
             for(int j=0;j<l.getLineCount();j++)require(l.getEllipsisCount(j)==0,"Ellipsized edge: "+edges[i]);
             require(t.getHeight()-t.getPaddingBottom()-t.getPaddingTop()>=l.getHeight(),"Clipped edge height: "+edges[i]);
             int[] q=position(t);
-            boolean surrounds=i==0?q[0]+t.getWidth()<=p[0]+1:i==1?q[0]>=p[0]+field.getWidth()-1:i==2?q[1]+t.getHeight()<=p[1]+1:q[1]>=p[1]+field.getHeight()-1;
+            boolean stack=activity.getResources().getConfiguration().screenWidthDp<360||activity.getResources().getConfiguration().fontScale>1.3f;
+            boolean surrounds=i==0?(stack?q[1]>=p[1]+field.getHeight()-1:q[0]+t.getWidth()<=p[0]+1):
+                    i==1?(stack?q[1]>=p[1]+field.getHeight()-1:q[0]>=p[0]+field.getWidth()-1):
+                    i==2?q[1]+t.getHeight()<=p[1]+1:q[1]>=p[1]+field.getHeight()-1;
             require(surrounds,"Label is not on its own side: "+edges[i]);
         }
-        require(field.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null),"Could not reveal exact ranges");
+        require(find(tree,"Точная настройка · 4 слоя",true)==null,"Redundant inner disclosure");
+        require(prefix(tree,"↑ Генераторы громче",true)!=null&&prefix(tree,"↓ Генераторы тише",true)!=null,"Shared generator axis not labelled");
+        require(field.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,null),"Could not focus exact ranges");
     }
     private int[] position(View v){int[] p=new int[2];v.getLocationOnScreen(p);return p;}
     private View prefix(View v,String prefix,boolean text){

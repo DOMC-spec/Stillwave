@@ -20,3 +20,14 @@ view, verifies a square >96dp and both native axes of the scene-specific XY cont
 nor sets an alarm or changes system settings. For accessibility coverage,
 run again on an isolated emulator with increased font scale and two dissimilar system color palettes.
 The presence or compilation of this probe alone is not evidence that these device tests passed.
+
+For the isolated compact Timers + seven-scenario acceptance probe, use the same
+build script with a third argument:
+```sh
+bash tests/ui-device/build.sh io.domc.stillwave.beta /tmp/TimerUiProbe.apk TimerUiProbe
+adb install /tmp/TimerUiProbe.apk
+adb shell am instrument -w io.domc.stillwave.uicheck/io.domc.stillwave.test.TimerUiProbe
+```
+Run on a disposable device with a fresh Stillwave install, paused and without an
+alarm scheduled. This probe changes timer preferences and clears the transient
+session. It does not start audio or alter alarm state.

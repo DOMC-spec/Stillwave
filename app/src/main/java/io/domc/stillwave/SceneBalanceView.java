@@ -45,13 +45,10 @@ final class SceneBalanceView extends LinearLayout {
 
         TextView top=label("Музыка сцены ↑ 100%",15,secondary,true);top.setGravity(Gravity.CENTER);
         addView(top,line());
-        LinearLayout middle=new LinearLayout(context);middle.setOrientation(HORIZONTAL);middle.setGravity(Gravity.CENTER_VERTICAL);
-        middle.setLayoutDirection(LAYOUT_DIRECTION_LTR);pad=new Pad(context);
+        pad=new Pad(context);
         leftLabel=label("",13,primary,true);leftLabel.setGravity(Gravity.CENTER);
         rightLabel=label("",13,primary,true);rightLabel.setGravity(Gravity.CENTER);
-        middle.addView(leftLabel,new LayoutParams(0,LayoutParams.WRAP_CONTENT,21));
-        middle.addView(pad,new LayoutParams(0,LayoutParams.WRAP_CONTENT,58));
-        middle.addView(rightLabel,new LayoutParams(0,LayoutParams.WRAP_CONTENT,21));addView(middle,line());
+        addView(new BalancePadLayout(context,leftLabel,pad,rightLabel),line());
         TextView bottom=label("Музыка сцены ↓ 0%",15,secondary,true);bottom.setGravity(Gravity.CENTER);
         addView(bottom,line());
 
@@ -74,7 +71,7 @@ final class SceneBalanceView extends LinearLayout {
     private static float unit(float value){return Float.isNaN(value)?0f:Math.max(0f,Math.min(1f,value));}
     private static int percent(float value){return Math.round(100f*unit(value));}
     private static String display(float value){
-        int p=percent(value);return p==0&&value>0?"<1%":p==100&&value<1?">99%":p+"%";
+        return BalancePresentation.value(value,true);
     }
     private static void text(TextView t,String value){if(!value.contentEquals(t.getText()))t.setText(value);}
     private static void description(View v,String value){if(!value.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))v.setContentDescription(value);}
@@ -95,10 +92,10 @@ final class SceneBalanceView extends LinearLayout {
     }
     private void updateText(){
         String left=active?"Эмбиент":"Природа",right=active?(lofi?"Lo-fi":"Минимал-техно"):"Шумы";
-        text(hint,!known?"Подключение…":(active?"Горизонталь: от мягкого фона к ритму.":"Горизонталь: природа ↔ цветные шумы. Если фон выключен, сдвиг добавит тихий звук.")+
-                " Вертикаль: громкость только генератора сцены. Записи и пробуждение не меняются.");
-        text(leftLabel,left);text(rightLabel,right);
-        String axis=left+" → "+right;
+        text(hint,!known?"Подключение…":(active?"По горизонтали — доля ритма.":"По горизонтали — баланс природы и шумов. Сдвиг из тишины добавит тихий фон.")+
+                " По вертикали — только генератор сцены.");
+        text(leftLabel,BalancePresentation.edge(known?left:"←",1f-x,known));text(rightLabel,BalancePresentation.edge(known?right:"→",x,known));
+        String axis=known?left+" → "+right:"Горизонтальный баланс";
         text(horizontal,axis+" · "+(known?display(x):"—"));
         text(vertical,"Музыка сцены · "+(known?display(y):"—"));
         description(horizontalSlider,axis);

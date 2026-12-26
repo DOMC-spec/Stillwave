@@ -4,9 +4,11 @@
 
 **Blocked by:** SW-UX04.
 
-**Status:** ready-for-agent
+**Status:** verified locally (host tests and app/instrumentation builds passed; device execution pending)
 
-- [ ] Контекст: X ритм Focus/Walk или пропорция природы/шума, Y уровень генератора текущей сцены; записи/wake не затронуты.
-- [ ] Legacy XY и четыре независимых фейдера, X шум/океан, Y максимум двух генераторов с сохранением пропорции; wake только legacy.
-- [ ] Маленький экран/200% без усечения осей; keyboard, true 0/100, stale scene/revision/service drag отказ.
-- [ ] Прежние Focus/Walk A/B, Walk BPM 55–160/permission/deny/absent, Sleep deep/classic; тесты BalanceAxes / MixProfile остаются.
+- [x] Контекст: X ритм Focus/Walk или пропорция природы/шума, Y уровень генератора текущей сцены; записи/wake не затронуты.
+- [x] Legacy XY и четыре независимых фейдера, X шум/океан, Y максимум двух генераторов с сохранением пропорции; wake только legacy.
+- [x] Маленький экран/200% без усечения осей; keyboard, true 0/100, stale scene/revision/service drag отказ.
+- [x] Прежние Focus/Walk A/B, Walk BPM 55–160/permission/deny/absent, Sleep deep/classic; тесты BalanceAxes / MixProfile остаются.
+
+**Evidence:** integration 9184801; BalancePresentation, BalanceAxes, saved mix migration/roundtrip/validation, MixerSections and StepOptIn PASS; native APK compile/signature/alignment PASS; UiProbe compiled, not executed. Native 200% font, accessibility, interaction, and gestures pending device. No service, mix math or audio changes.
