@@ -56,6 +56,10 @@ public final class AlarmScheduler {
     }
     private static void dropBoth(Context c,String id){drop(c,id,true);drop(c,id,false);}
     static String finalIssue(Context c){return prefs(c).getString(ISSUE,"");}
+    /** UI-only identity for an actionable registration. Same-time replacements have new IDs. */
+    static synchronized String planIdentity(Context c){
+        return nextAt(c)>0?prefs(c).getString(TOKEN,null):null;
+    }
     static synchronized boolean hasDawn(Context c){return prefs(c).getInt(PRE,0)!=0;}
     static synchronized String nightId(Context c,long at){
         SharedPreferences p=prefs(c);
@@ -86,6 +90,14 @@ public final class AlarmScheduler {
         return scheduleAt(c,preview,scene,gain,music,false);
     }
     static synchronized boolean scheduleAt(Context c,AlarmTime.Preview preview,String scene,float gain,float music,boolean dawn){
+        return schedule(c,preview,scene,gain,music,dawn,false,null);
+    }
+    /** The editor must not silently replace a different registration or omit its reviewed Dawn. */
+    static synchronized boolean scheduleReviewedAt(Context c,AlarmTime.Preview preview,String scene,float gain,float music,boolean dawn,String priorId){
+        return schedule(c,preview,scene,gain,music,dawn,true,priorId);
+    }
+    private static boolean schedule(Context c,AlarmTime.Preview preview,String scene,float gain,float music,boolean dawn,boolean reviewed,String priorId){
+        if(reviewed&&!AlarmEditorReview.samePlan(priorId,planIdentity(c)))return false;
         if(!("focus".equals(scene)||"relax".equals(scene)||"sleep".equals(scene)||"nature".equals(scene))
                 ||!(gain>0f&&gain<=1f)||!MixProfile.valid(music))return false;
         int boot=boot(c);
@@ -98,7 +110,8 @@ public final class AlarmScheduler {
             PendingIntent ui=PendingIntent.getActivity(c,2,show,FLAGS|PendingIntent.FLAG_UPDATE_CURRENT);
             if(!preview.confirmable(System.currentTimeMillis(),ZoneId.systemDefault()))return false;
             manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at,ui),operation(c,token,false,0));
-            boolean pre=dawn&&at-AlarmTime.LEAD>System.currentTimeMillis();
+            boolean pre=AlarmEditorReview.dawnScheduled(at,System.currentTimeMillis(),dawn);
+            if(reviewed&&dawn&&!pre){dropBoth(c,token);return false;}
             if(pre)manager(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at-AlarmTime.LEAD,ui),operation(c,token,true,0));
             if(!p.edit().clear().putString(TOKEN,token).putLong(AT,at).putInt(BOOT,boot).putInt(PRE,pre?1:0)
                     .putString("scene",scene).putFloat("gain",gain).putFloat("music",music).commit()){

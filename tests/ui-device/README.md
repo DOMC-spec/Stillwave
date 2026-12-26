@@ -31,3 +31,5 @@ adb shell am instrument -w io.domc.stillwave.uicheck/io.domc.stillwave.test.Time
 Run on a disposable device with a fresh Stillwave install, paused and without an
 alarm scheduled. This probe changes timer preferences and clears the transient
 session. It does not start audio or alter alarm state.
+
+UX09: choose `AlarmUiProbe` as the third build argument. Run only on a fresh isolated install; checks consolidated editor, signal preview, slider bounds, denied-permission behavior and discard of unconfirmed drafts. The probe never registers an OS alarm.
