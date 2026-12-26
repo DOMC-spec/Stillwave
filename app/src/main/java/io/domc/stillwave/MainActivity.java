@@ -350,6 +350,7 @@ public final class MainActivity extends Activity {
         }
     }
     private void go(int next){pendingPages=null;pendingRootFocus=null;closePages();if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
+    private boolean shortWideShell(){android.content.res.Configuration c=getResources().getConfiguration();return c.screenWidthDp>=600&&c.screenHeightDp<480;}
     private void build(){
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         if(sceneBalance!=null)sceneBalance.disable();
@@ -372,16 +373,19 @@ public final class MainActivity extends Activity {
         pad(body,margin,0);wrap.addView(body,lp(sw>600?600:FULL,WR));gap(body,6);
         if(tab==0)scenePage();if(tab==1)mixerPage();if(tab==2)timersPage();
         gap(body,20);transport(root);
-        nav=row();nav.setMinimumHeight(d(76));nav.setBackgroundColor(color(R.color.sw_nav));pad(nav,10,4);
+        boolean compactNav=shortWideShell();
+        nav=row();nav.setMinimumHeight(d(compactNav?52:76));nav.setBackgroundColor(color(R.color.sw_nav));pad(nav,10,4);
         String[] ns={"Сцена","Микшер","Таймеры"},icons={"scene","mix","timer"};
         for(int i=0;i<ns.length;i++){
             final int id=i;boolean selected=tab==i;
             int co=color(selected?R.color.sw_secondary:R.color.sw_muted);
-            Part p=new Part(Color.TRANSPARENT,20,()->go(id));p.setOrientation(LinearLayout.VERTICAL);pad(p,2,4);
+            Part p=new Part(Color.TRANSPARENT,20,()->go(id));p.setOrientation(compactNav?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);pad(p,2,4);
             FrameLayout indicator=new FrameLayout(this);
             if(selected)indicator.setBackground(shape(color(R.color.sw_selected_surface),16));
             indicator.addView(new Glyph(this,icons[i],co),new FrameLayout.LayoutParams(d(24),d(24),Gravity.CENTER));
-            p.addView(indicator,lp(60,32));gap(p,4);caption(p,ns[i],co,selected);
+            p.addView(indicator,lp(compactNav?40:60,32));gap(p,4);
+            TextView label=caption(p,ns[i],co,selected);
+            if(compactNav)label.setLayoutParams(new LinearLayout.LayoutParams(0,WR,1));
             p.setSelected(selected);asButton(p,ns[i]);weight(nav,p,WR);if(i+1<ns.length)gap(nav,5);
         }
         add(root,nav);updateRouteBack();refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
@@ -591,7 +595,7 @@ public final class MainActivity extends Activity {
         retryPart=wordButton("Повторить воспроизведение",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
             if(renderedRetry&&service==renderedTransportService&&service!=null){PlaybackService.State fresh=service.snapshot();if(!fresh.loading&&!fresh.playing&&fresh.error!=null&&!fresh.error.isEmpty())transportAction(false);else refresh();}
         });add(transportErrors,retryPart);gap(transportErrors,4);add(footer,transportErrors);
-        boolean stacked=getResources().getConfiguration().fontScale>1.3f||getResources().getConfiguration().screenWidthDp<365;
+        boolean stacked=!shortWideShell()&&(getResources().getConfiguration().fontScale>1.3f||getResources().getConfiguration().screenWidthDp<365);
         LinearLayout line=stacked?col():row(),words=col();
         transportTitle=tx("Подключение…",16,color(R.color.sw_on_surface),true);transportStatus=tx("Проигрыватель ещё подключается",12,color(R.color.sw_muted),false);
         add(words,transportTitle);gap(words,3);add(words,transportStatus);
@@ -599,7 +603,7 @@ public final class MainActivity extends Activity {
         pad(playPart,8,7);playIcon=new Glyph(this,"play",color(R.color.sw_on_accent));playPart.addView(playIcon,lp(22,22));gap(playPart,5);playText=tx("Слушать",14,color(R.color.sw_on_accent),true);playPart.addView(playText);asButton(playPart,"Слушать");weight(controls,playPart,WR);gap(controls,6);
         stopPart=iconButton("stop","Остановить звук и сбросить таймер",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->transportAction(true));controls.addView(stopPart,lp(48,48));
         if(stacked){add(line,words);gap(line,6);add(line,controls);}
-        else{weight(line,words,WR);gap(line,8);line.addView(controls,lp(182,WR));}
+        else{weight(line,words,WR);gap(line,8);line.addView(controls,lp(shortWideShell()?240:182,WR));}
         add(footer,line);add(into,footer);
     }
     private void transportAction(boolean stop){
