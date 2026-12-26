@@ -216,14 +216,24 @@ public final class MainActivity extends Activity {
     private Part iconButton(String key,String label,int color,int tint,Runnable action){Part b=new Part(color,16,action);b.addView(new Glyph(this,key,tint),lp(23,23));asButton(b,label);return b;}
     private Part wordButton(String label,int color,int tint,Runnable action){Part b=new Part(color,16,action);pad(b,12,10);TextView t=tx(label,15,tint,true);t.setGravity(Gravity.CENTER);b.addView(t);asButton(b,label);return b;}
     private LinearLayout box(int color,int radius){LinearLayout l=col();l.setBackground(shape(color,radius));pad(l,16,15);return l;}
+    private boolean belongsToOrigin(View origin,View candidate){
+        for(View v=candidate;v!=null;v=v.getParent() instanceof View?(View)v.getParent():null)
+            if(v==origin)return true;
+        return false;
+    }
     /** Secondary pages keep the originating views alive. Each editable field updates draft synchronously. */
     private void showPage(String key,String title,Bundle draft,PageBuilder builder){
         pendingPages=null;pendingRootFocus=null;
         if(draft==null)draft=new Bundle();
         if(!pages.isEmpty()&&pages.get(pages.size()-1).key.equals(key))return;
         View origin=pages.isEmpty()?root:pages.get(pages.size()-1).surface;
-        View focus=routeInvoker!=null?routeInvoker:origin.findFocus();
-        boolean accessibility=restoredInvokerAccessibility!=null?restoredInvokerAccessibility:accessibilityFocused(focus);
+        // Cold restoration can reconstruct a valid semantic target before the
+        // new window attaches. Ordinary callbacks must not retain detached
+        // buttons (e.g. after transitioning from the alarm editor).
+        boolean validInvoker=belongsToOrigin(origin,routeInvoker)&&(restoredInvokerAccessibility!=null
+                ||(routeInvoker.isAttachedToWindow()&&routeInvoker.isShown()));
+        View focus=validInvoker?routeInvoker:focusedTarget(origin);
+        boolean accessibility=validInvoker&&restoredInvokerAccessibility!=null?restoredInvokerAccessibility:accessibilityFocused(focus);
         LinearLayout surface=col();surface.setBackgroundColor(color(R.color.sw_background));
         surface.setOnApplyWindowInsetsListener((v,i)->{
             if(Build.VERSION.SDK_INT>=30){
@@ -1261,8 +1271,9 @@ public final class MainActivity extends Activity {
             if(id<0||id>=ALARM_IDS.length){text(error,"Выбери сцену пробуждения.");return;}
             if(AlarmScheduler.scheduleReviewedAt(this,candidate,ALARM_IDS[id],targetGain/100f,music/100f,draft.getBoolean("reviewDawn"),currentId)){
                 ui.edit().putInt("alarmH",draft.getInt("h")).putInt("alarmM",draft.getInt("m")).putInt("alarmScene",id).putInt("alarmGain",targetGain).putInt("alarmMusic",music).putBoolean("alarmDawn",draft.getBoolean("dawn")).apply();
+                PageFrame closedEditor=pages.get(pages.size()-1);
                 closePage();alarmChanged();
-                if(AlarmScheduler.hasDawn(this))offerNight(candidate.at);
+                if(AlarmScheduler.hasDawn(this))offerNight(candidate.at,closedEditor);
                 else toast("Будильник установлен: "+alarmClock(candidate.at)+(draft.getBoolean("dawn")?". Только основной сигнал.":""));
             }else{
                 long failedAt=System.currentTimeMillis();AlarmTime.Preview failedCandidate=alarmCandidate(draft,failedAt);
@@ -1295,9 +1306,18 @@ public final class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s){}
         });
     }
-    private void offerNight(long at){
+    private void offerNight(long at,PageFrame closedEditor){
         Bundle draft=new Bundle();draft.putLong("at",at);draft.putString("id",AlarmScheduler.planIdentity(this));
-        showPage("nightOffer","Будильник установлен",draft,this::buildNightOffer);
+        // A successful installation replaces the editor. Its original invoker
+        // must remain the return target even before the posted a11y focus runs.
+        View previousInvoker=routeInvoker;Boolean previousAccessibility=restoredInvokerAccessibility;
+        View origin=pages.isEmpty()?root:pages.get(pages.size()-1).surface;
+        View target=closedEditor.returnFocus;
+        if(belongsToOrigin(origin,target)&&target.isAttachedToWindow()&&target.isShown()){
+            routeInvoker=target;restoredInvokerAccessibility=closedEditor.returnAccessibility;
+        }
+        try{showPage("nightOffer","Будильник установлен",draft,this::buildNightOffer);}
+        finally{routeInvoker=previousInvoker;restoredInvokerAccessibility=previousAccessibility;}
     }
     private void buildNightOffer(LinearLayout content,Bundle draft){
         final long at=draft.getLong("at");final String id=draft.getString("id");

@@ -25,4 +25,12 @@ class SimpleLaunch(unittest.TestCase):
     def test_no_home_font_shrinking_or_two_line_crop(self):
         home=method('scenePage')
         for methodName in ['setSingleLine','setMaxLines','setEllipsize']: self.assertNotIn(methodName,home)
+    def test_route_invoker_cannot_outlive_origin(self):
+        page=method('showPage')
+        for guard in ['belongsToOrigin(origin,routeInvoker)', 'routeInvoker.isAttachedToWindow()', 'routeInvoker.isShown()', 'focusedTarget(origin)']:
+            self.assertIn(guard,page)
+        self.assertIn('offerNight(candidate.at,closedEditor)',method('buildAlarmEditor'))
+        offer=method('offerNight')
+        self.assertIn('closedEditor.returnFocus',offer)
+        self.assertIn('closedEditor.returnAccessibility',offer)
 if __name__=='__main__': unittest.main()
