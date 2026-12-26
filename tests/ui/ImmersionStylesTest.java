@@ -2,17 +2,17 @@ package io.domc.stillwave;
 
 /** Test the pictures and interaction, not the data structures producing them. */
 final class ImmersionStylesTest {
-    static final class Ink implements ImmersionArt.Ink {
+    static class Ink implements ImmersionArt.Ink {
         float minX=Float.POSITIVE_INFINITY,minY=minX,maxX=-minX,maxY=-minX;
-        int cubics,lines,fills,dots;
+        int cubics,lines,fills,dots,strokes;
         void at(float x,float y){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
         public void sky(float w,float h,int a,int b,int c){}
         public void begin(float x,float y){at(x,y);}
         public void line(float x,float y){lines++;at(x,y);}
         public void cubic(float a,float b,float c,float d,float x,float y){cubics++;at(x,y);}
         public void fill(int c){fills++;}
-        public void stroke(int c,float w){}
-        public void disc(float x,float y,float r,int c){dots++;}
+        public void stroke(int c,float w){strokes++;}
+        public void disc(float x,float y,float r,int c){dots++;at(x-r,y-r);at(x+r,y+r);}
     }
     static void ok(boolean b,String m){if(!b)throw new AssertionError(m);}
     static Ink sample(ImmersionArt a){Ink g=new Ink();a.draw(g,360,760,2);return g;}
@@ -106,7 +106,39 @@ final class ImmersionStylesTest {
             }
         }
     }
-    public static void main(String[] args){lofiRelief();
+    static void orbitPalette(ImmersionArt a){
+        a.printPalette(0xff330b34,0xffffafd5,0xffffa4ec,0xffb7bfff,0xfff44fbc,0xffa51b7a,0xffa855a5);
+    }
+    static void orbitReference(){
+        ImmersionArt a=ReactiveArtTest.art("focus");a.printed(true);orbitPalette(a);
+        Ink exact=new Ink(){
+            @Override public void sky(float w,float h,int x,int y,int z){ok(x==0xff330b34&&x==y&&y==z,"flat approved paper");}
+            @Override public void disc(float x,float y,float r,int c){
+                if(dots==0)ok(Math.abs(x-112)<.01&&Math.abs(y-164)<.01&&r==8&&c==0xffffafd5,"first orbit reference anchor and pink palette");
+                super.disc(x,y,r,c);
+            }
+            @Override public void stroke(int c,float w){
+                if(strokes==0)ok(c==0xffffafd5&&w==16,"reference outer arc color and thickness");
+                super.stroke(c,w);
+            }
+        };
+        a.draw(exact,376,794,0);
+        ok(exact.strokes==15&&exact.dots==11,"reference topology");
+        for(int[] wh:new int[][]{{360,760},{760,360},{320,320}}){
+            a.printInsets(18,96,23,63);
+            a.aim(1,-1);a.ripple(.6f,.45f);
+            for(int i=0;i<60;i++){
+                a.advance(.033f,1,1,1,1);
+                ImmersionArtTest.Geometry g=new ImmersionArtTest.Geometry();g.reset();
+                a.draw(g,wh[0],wh[1],i*.033f);
+                ok(g.left>=18&&g.top>=96&&g.right<=wh[0]-23&&g.bottom<=wh[1]-63,"safe area under meter and drag");
+            }
+        }
+        a.printInsets(0,490,0,490);
+        Ink empty=new Ink();a.draw(empty,360,760,0);
+        ok(empty.dots==0&&empty.strokes==0,"no room: paper only, not overlapping controls");
+    }
+    public static void main(String[] args) throws Exception {lofiRelief();orbitReference();
         attacks();release();printMotion();printNight();
         ImmersionArt a=ReactiveArtTest.art("focus");
         Ink silk=sample(a);
@@ -114,9 +146,13 @@ final class ImmersionStylesTest {
         ok(silk.maxY-silk.minY>655&&silk.maxX-silk.minX>245,"composition uses portrait height and width");
         ok(a.printed(true),"can select the alternative visual");
         Ink printed=sample(a);
-        ok(printed.cubics==0&&printed.lines>15&&printed.fills>=4&&printed.dots==0,"second style consists of angular moving planes, not a recolor");
-        ok(printed.maxY-printed.minY>610&&printed.maxX-printed.minX>245,"print uses portrait height and width");
+        ok(printed.cubics>0&&printed.fills==0&&printed.strokes==15&&printed.dots==11,"approved 12 orbit clusters contain 15 open arcs and 11 dots");
+        ok(printed.maxY-printed.minY>490&&printed.maxX-printed.minX>245,"print uses portrait height and width");
         ok(!a.printed(true)&&a.printed(false),"style changes are idempotent and reversible");
-        System.out.println("PASS: two large distinct compositions; no particles, separated onsets, spring release, four live bands and bounded hinges, restrained night and nonflashing print.");
+        if(args.length>0){
+            a.printed(true);orbitPalette(a);
+            javax.imageio.ImageIO.write(ImmersionArtTest.render(a,393,873,0),"png",new java.io.File(args[0]));
+        }
+        System.out.println("PASS: two large distinct compositions; approved orbit clusters, separated onsets, spring release, four live bands and bounded art, restrained night and nonflashing print.");
     }
 }

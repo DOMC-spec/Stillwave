@@ -166,7 +166,23 @@ final class ReactiveViewProbe{
         ok(draw(v)==base&&v.posted.isEmpty(),"ordinary resting body tap does not arm invisible spring");
         v.onDetachedFromWindow();
     }
-    public static void main(String[] args){resonanceRegrabWithoutDrag();resonanceBadInputAndInsets();resonanceSilentTap();resonanceGesture();dialogFocus();sameSignalDifferentStyle();
+    static void printSilentTap(){
+        Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
+        v.setStyle(ImmersionStyle.PRINT);v.setSignalSource(m);v.setPlayback(s);v.onAttachedToWindow();
+        long still=draw(v);
+        ok(!v.performClick()&&draw(v)==still&&v.posted.isEmpty(),"silent orbit gains no tap");
+        m.now=m.beat;v.setPlayback(s);draw(v);long moving=next(v);
+        // A silent meter between frames must not arm a future perturbation.
+        m.now=AudioVisualSignal.SILENT;ok(!v.performClick()&&!v.onTouchEvent(xy(0,7,30,70)),"stale frame permits false orbit tap");
+        ok(draw(v)==moving&&v.posted.isEmpty(),"silent orbit frozen");
+        m.now=m.beat;v.setPlayback(s);draw(v);
+        ok(v.performClick(),"real sounding orbit accepts accessible click");
+        moving=next(v);ok(next(v)!=moving,"real meter + gesture moves orbit");
+        s.playing=false;v.setPlayback(s);moving=draw(v);
+        ok(draw(v)==moving&&v.posted.isEmpty(),"paused orbit frozen");
+        v.onDetachedFromWindow();
+    }
+    public static void main(String[] args){printSilentTap();resonanceRegrabWithoutDrag();resonanceBadInputAndInsets();resonanceSilentTap();resonanceGesture();dialogFocus();sameSignalDifferentStyle();
         cancelDoesNotCommitDrag();
         Meter m=new Meter();ImmersionView v=new ImmersionView(new Context());PlaybackService.State s=new PlaybackService.State();
         s.levels[3]=.4f;v.setSignalSource(m);v.setPlayback(s);draw(v);ok(m.reads==0,"invisible sampled meter");
