@@ -1443,7 +1443,8 @@ public final class MainActivity extends Activity {
             service.setAutoSchedule(bed,rise);service.setAutoLight(draft.getBoolean("light")&&(live.autoLightAvailable||live.autoLight));
             boolean track=draft.getBoolean("movement");
             if(!track)service.setAutoMovement(false);
-            else if(on&&(!hasStepPermission()||!service.setAutoMovement(true))){service.setAutoMovement(false);toast("Датчик шагов недоступен. Авто работает по расписанию.");}
+            else if(hasStepPermission()){if(!service.setAutoMovement(true)&&on){service.setAutoMovement(false);toast("Датчик шагов недоступен. Авто работает по расписанию.");}}
+            else if(on){service.setAutoMovement(false);toast("Нет доступа к шагам. Авто работает по расписанию.");}
             if(on)service.setSmartAuto(true);
             closePage();
         });add(content,save);gap(content,8);add(content,wordButton("Отмена",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
