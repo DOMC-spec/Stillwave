@@ -1,7 +1,7 @@
 package io.domc.stillwave;
 
 /** Two original full-screen compositions. The independent layer mix sets
- * the material; the recent audible envelope bends a continuous sheet or opens relief panels.
+ * the material; the recent audible envelope bends a continuous sheet or moves ink orbits.
  * Geometry is in points (360 across the short edge); no bitmap, sensor or waveform. */
 final class ImmersionArt {
     interface Ink {
@@ -29,7 +29,6 @@ final class ImmersionArt {
     private final Contour first=new Contour(),second=new Contour();
     // Geometry is evaluated once per longitudinal knot; dye strips reuse the same surface.
     private final float[] bx=new float[KNOTS+1],by=bx.clone(),wx=bx.clone(),wy=bx.clone(),hx=bx.clone(),hy=bx.clone();
-    private final float[] ox=new float[4],oy=new float[4],ix=new float[4],iy=new float[4];
     private boolean print,released,softTarget;
     private float softness;
     boolean printed(boolean value){if(print==value)return false;print=value;return true;}
@@ -186,11 +185,12 @@ final class ImmersionArt {
     void draw(Ink g,float w,float h,float t){
         if(w<=0||h<=0)return;
         int[] c=PALETTES[scene];
-        g.sky(w,h,c[0],c[1],c[2]);
         float amp=(night?.26f:1f)*(scene==SLEEP?.68f:1f);
         double speed=scene==SLEEP?.19:scene==COAST?.41:scene==WALK?.69:.52;
         double time=(t+winding*.72)*speed;
-        if(print)press(g,w,h,time,amp,c);else silk(g,w,h,time,amp,c);
+        if(print){orbits(g,w,h,time,amp);return;}
+        g.sky(w,h,c[0],c[1],c[2]);
+        silk(g,w,h,time,amp,c);
         if(rippleLife>0){
             // A touch embosses a local seam. No decorative orbit, flock or equalizer.
             float q=1-rippleLife,dx=.12f*Math.min(w,h)*q;
@@ -254,52 +254,113 @@ final class ImmersionArt {
             else{p.x[i]=w*x;p.y[i]=h*y;}
         }
     }
-    /** Four heavy print planes. Their stepped lips open a skew counterform, and shift
-     * their secondary ink face rather than blinking a color on the beat. */
-    private void press(Ink g,float w,float h,double time,float amp,int[] c){
-        boolean wide=w>h;float sceneBias=(scene-2)*.012f;
-        float breath=amp*sin(time*.77),swing=amp*sin(time*.94+.12);
-        float x=.5f+sceneBias+.049f*breath+.069f*amp*panX;
-        float y=.51f-sceneBias+.042f*swing+.063f*amp*panY;
-        float opening=.115f+amp*(.072f*bass+.066f*accent+.084f*attacks.beat())+.032f*energy[WATER];
-        float skew=.14f+.065f*swing+amp*(.054f*treble+.057f*attacks.note())+.043f*energy[WIND];
-        // Less skew, a wider aperture and shallower attacks suggest a softer paper relief.
-        skew-=amp*.11f*softness;
-        opening+=amp*softness*(.035f-.045f*attacks.beat());
-        for(int i=0;i<4;i++){
-            int sx=i==0||i==3?-1:1,sy=i<2?-1:1;
-            float k=amp*sin(time*.72+i*1.57);
-            float ex=.5f+sx*(.408f+.018f*k)+sy*(.022f+sceneBias);
-            float ey=.5f+sy*(.423f+.025f*breath)+sx*(.029f+.009f*k);
-            float ax=x+sx*(opening+.045f*amp*envelope)+sy*skew;
-            float ay=y+sy*(opening*.82f+.040f*amp*treble)-sx*(skew*.69f);
-            // Independent hinged offsets avoid a single uniformly scaling diamond.
-            ax+=amp*(.039f*sin(time*1.14+i*1.6)+.041f*attacks.note()*sy);
-            ay+=amp*(.035f*cos(time*.97+i*1.73)+.038f*attacks.beat()*sx);
-            // Keep each hinge strictly inside the outer page under a strong hit + drag.
-            ax=.5f+.365f*(float)Math.tanh((ax-.5)*2.12);
-            ay=.5f+.365f*(float)Math.tanh((ay-.5)*2.12);
-            if(wide){ox[i]=w*ey;oy[i]=h*(1-ex);ix[i]=w*ay;iy[i]=h*(1-ax);}
-            else{ox[i]=w*ex;oy[i]=h*ey;ix[i]=w*ax;iy[i]=h*ay;}
+    /** The approved print composition is twelve asymmetric clusters of round ink arcs
+     * and dots. Canonical portrait coordinates are 360 x 620. Rotating that sheet
+     * follows the long axis in landscape rather than introducing a second design. */
+    private static final class Mark {
+        final float r,x,y,start,sweep,width;
+        final int ink;
+        final boolean dot;
+        Mark(float r,float x,float y,float start,float sweep,float width,int ink,boolean dot){
+            this.r=r;this.x=x;this.y=y;this.start=start;this.sweep=sweep;
+            this.width=width;this.ink=ink;this.dot=dot;
         }
-        for(int i=0;i<4;i++){
-            int j=(i+1)&3;
-            float depth=.20f+.055f*breath+.12f*amp*accent+.045f*energy[RAIN];
-            float dx=ix[i]+(ox[i]-ix[i])*depth,dy=iy[i]+(oy[i]-iy[i])*depth;
-            float ex=ix[j]+(ox[j]-ix[j])*depth,ey=iy[j]+(oy[j]-iy[j])*depth;
-            int face=i==0?blend(c[5],c[6],.14f+energy[MUSIC]*.18f):i==1?blend(c[7],c[4],.12f+.25f*energy[TREES]):
-                    i==2?blend(c[4],c[5],.17f+energy[FIRE]*.15f):blend(c[3],c[7],.45f);
-            // Angle of each inside edge differs: this is a hinged page, not an instrument chart.
-            g.begin(ox[i],oy[i]);g.line(ox[j],oy[j]);g.line(ex,ey);g.line(dx,dy);g.fill(face);
-            g.begin(dx,dy);g.line(ex,ey);g.line(ix[j],iy[j]);g.line(ix[i],iy[i]);
-            g.fill(blend(face,c[3],.41f+energy[GRAIN]*.11f));
-            // The broad secondary ink face glides along the *outer* cut, independently
-            // of the aperture. Opposite panels hand the accent from bass to treble.
-            float fold=.40f+amp*(.19f*sin(time*1.04+i*1.79)+
-                    (i%2==0?.12f*bass+.23f*attacks.beat():.11f*treble+.25f*attacks.note()));
-            float ax=ox[i]+(ox[j]-ox[i])*fold,ay=oy[i]+(oy[j]-oy[i])*fold;
-            g.begin(ox[i],oy[i]);g.line(ax,ay);g.line(ex,ey);g.line(dx,dy);
-            g.fill(tint(i%2==0?c[3]:c[6],i%2==0?.17f:.13f));
+    }
+    private static Mark arc(float r,float start,float end,int ink,float width){
+        return new Mark(r,0,0,start,end-start,width,ink,false);
+    }
+    private static Mark dot(float x,float y,float r,int ink){
+        return new Mark(r,x,y,0,0,0,ink,true);
+    }
+    private static final class Cluster {
+        final float x,y,angle,bound;
+        final Mark[] marks;
+        Cluster(float x,float y,float angle,Mark... marks){
+            this.x=x;this.y=y;this.angle=angle;this.marks=marks;
+            float b=0;
+            for(Mark m:marks)b=Math.max(b,m.dot?(float)Math.hypot(m.x,m.y)+m.r:m.r*1.03f+m.width*.5f);
+            bound=b;
+        }
+    }
+    private static final Cluster[] ORBITS={
+        new Cluster(104,96,-16,arc(77,8,212,1,16),arc(51,62,326,2,12),arc(25,198,402,3,11),dot(0,0,8,1)),
+        new Cluster(277,178,27,arc(47,198,421,5,17),arc(24,18,176,3,10),dot(4,2,6,2)),
+        new Cluster(72,260,5,arc(30,194,365,4,12),dot(21,19,7,2)),
+        new Cluster(205,330,-40,arc(92,14,205,2,21),arc(62,202,413,3,15),arc(37,-60,118,1,13),dot(0,0,12,4)),
+        new Cluster(60,440,19,arc(39,70,315,6,11),arc(18,215,390,1,9)),
+        new Cluster(292,454,-58,arc(30,-30,180,4,10),dot(-21,24,8,3)),
+        new Cluster(151,539,-12,arc(57,15,254,5,18),arc(31,130,369,1,11),dot(0,0,7,2)),
+        new Cluster(300,583,30,arc(29,20,240,3,12)),
+        new Cluster(317,65,0,dot(0,0,9,3),dot(-19,13,4,1)),
+        new Cluster(19,174,0,dot(0,0,5,6)),
+        new Cluster(302,284,0,dot(0,0,7,1)),
+        new Cluster(29,565,0,dot(0,0,8,4))
+    };
+    private final int[] orbitPalette={0xff19151e,0xffdabcf4,0xffeaacc7,0xfff4c5a5,0xffa78dbd,0xff77608a,0xff7f6380};
+    void printPalette(int bg,int one,int two,int three,int four,int five,int six){
+        orbitPalette[0]=bg;orbitPalette[1]=one;orbitPalette[2]=two;orbitPalette[3]=three;
+        orbitPalette[4]=four;orbitPalette[5]=five;orbitPalette[6]=six;
+    }
+    private float insetL,insetT,insetR,insetB;
+    void printInsets(float l,float t,float r,float b){
+        insetL=Math.max(0,l);insetT=Math.max(0,t);insetR=Math.max(0,r);insetB=Math.max(0,b);
+    }
+    private int orbitColor(int i){return night?blend(0xff000000,orbitPalette[i],.24f):orbitPalette[i];}
+    private static float inside(float n,float bound,float length){return Math.max(bound,Math.min(length-bound,n));}
+    private final Sheet sheet=new Sheet();
+    private static final class Sheet {
+        float left,top,scale;
+        boolean wide;
+        float x(float x,float y){return left+scale*(wide?y:x);}
+        float y(float x,float y){return top+scale*(wide?360-x:y);}
+        void draw(Ink g,Mark m,float cx,float cy,float angle,float factor,int color){
+            float r=m.r*factor;
+            if(m.dot){
+                float x=cx+factor*(m.x*cos(angle)-m.y*sin(angle));
+                float y=cy+factor*(m.x*sin(angle)+m.y*cos(angle));
+                g.disc(x(x,y),y(x,y),r*scale,color);return;
+            }
+            double a=angle+Math.toRadians(m.start),sweep=Math.toRadians(m.sweep);
+            int steps=(int)Math.ceil(Math.abs(m.sweep)/45);
+            double da=sweep/steps;
+            float k=(float)(4.0/3*Math.tan(da/4));
+            float px=cx+r*cos(a),py=cy+r*sin(a);
+            g.begin(x(px,py),y(px,py));
+            for(int i=0;i<steps;i++){
+                double next=a+da;
+                float nx=cx+r*cos(next),ny=cy+r*sin(next);
+                float ax=px-k*r*sin(a),ay=py+k*r*cos(a);
+                float bx=nx+k*r*sin(next),by=ny-k*r*cos(next);
+                g.cubic(x(ax,ay),y(ax,ay),x(bx,by),y(bx,by),x(nx,ny),y(nx,ny));
+                a=next;px=nx;py=ny;
+            }
+            g.stroke(color,m.width*factor*scale);
+        }
+    }
+    private void orbits(Ink g,float w,float h,double time,float amp){
+        int paper=orbitColor(0);
+        g.sky(w,h,paper,paper,paper);
+        boolean wide=w>h;
+        float l=Math.max(8,insetL+4),r=Math.max(8,insetR+4);
+        float t=Math.max(wide?48:68,insetT+4),b=Math.max(wide?48:106,insetB+4);
+        float aw=w-l-r,ah=h-t-b;
+        if(aw<=0||ah<=0)return;
+        float bw=wide?620:360,bh=wide?360:620;
+        sheet.wide=wide;sheet.scale=Math.min(aw/bw,ah/bh);
+        sheet.left=l+(aw-bw*sheet.scale)/2;sheet.top=t+(ah-bh*sheet.scale)/2;
+        for(int i=0;i<ORBITS.length;i++){
+            Cluster cluster=ORBITS[i];
+            float phase=i*.79f,sign=i%2==0?1:-1;
+            float dx=amp*(3f*(sin(time*.68+phase)-sin(phase))+9*panX+5*envelope*sign+4*treble*cos(phase)+7*softness*sign);
+            float dy=amp*(3f*(cos(time*.56+phase)-cos(phase))+9*panY+6*bass*cos(phase)+5*accent*sin(phase)+4*softness);
+            float near=Math.max(0,1-(float)Math.hypot(sheet.x(cluster.x,cluster.y)/w-rippleX,sheet.y(cluster.x,cluster.y)/h-rippleY)*3);
+            float pulse=amp*near*sin(PI*rippleLife)*rippleLife;
+            dx+=pulse*sign*12;dy+=pulse*8;
+            float angle=(float)Math.toRadians(cluster.angle+amp*(7*(sin(time*.54+phase)-sin(phase))+7*bass*sign+6*treble+3*attacks.note()+4*accent+21*softness*sign)+pulse*14);
+            float size=1+amp*(.025f*(sin(time*.39+phase)-sin(phase))+.055f*envelope+.06f*bass+.04f*attacks.beat())+pulse*.04f;
+            float bound=cluster.bound*size;
+            float cx=inside(cluster.x+dx,bound,360),cy=inside(cluster.y+dy,bound,620);
+            for(Mark mark:cluster.marks)sheet.draw(g,mark,cx,cy,angle,size,orbitColor(mark.ink));
         }
     }
 }
