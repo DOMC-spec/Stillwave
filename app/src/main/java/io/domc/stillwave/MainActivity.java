@@ -581,15 +581,17 @@ public final class MainActivity extends Activity {
             reconcile.run();
             if(!resumed||transportConfirm!=null&&transportConfirm.isShowing())return;
             final long at=AlarmScheduler.nextAt(this);final String id=AlarmScheduler.planIdentity(this);
+            if(at<=0||id==null){toast("Рассвет или план изменились. Проверь текущее пробуждение.");return;}
             transportConfirm=dialog("Выключить звук рассвета?")
                 .setMessage("Громкость 0% остановит рассвет и отменит основной сигнал будильника.")
                 .setNegativeButton("Назад",null).setPositiveButton("Отменить будильник",(d,w)->{
                     if(resumed&&service==expected){
                         PlaybackService.State fresh=expected.snapshot();
                         if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==at&&AlarmEditorReview.samePlan(id,AlarmScheduler.planIdentity(this))){
-                            expected.setMasterVolume(0f);alarmChanged();
+                            expected.setMasterVolume(0f);alarmChanged();return;
                         }
                     }
+                    toast("Рассвет или план изменились. Громкость не изменена.");
                 }).create();
             transportConfirm.setOnDismissListener(d->{transportConfirm=null;reconcile.run();});transportConfirm.show();return;
         }
@@ -1204,7 +1206,8 @@ public final class MainActivity extends Activity {
         add(f,action[0]);gap(f,8);add(f,wordButton("Назад без изменений",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
         Runnable update=()->{
             long at=AlarmScheduler.nextAt(this);boolean permitted=AlarmScheduler.canSchedule(this);
-            text(current,at>0?"Сейчас установлен: "+alarmClock(at):"Сейчас будильник не установлен");
+            String issue=at<=0?AlarmScheduler.finalIssue(this):"";
+            text(current,at>0?"Сейчас установлен: "+alarmClock(at):"Сейчас будильник не установлен"+(issue.isEmpty()?"":"\nПоследний запуск: "+issue));
             permission.setVisibility(!permitted?View.VISIBLE:View.GONE);
             boolean ready=service!=null&&service.snapshot().masterVolume>0f&&permitted;
             text(availability,!permitted?"Нужно разрешение Android. Возвращение из настроек не установит будильник автоматически.":service==null?"Проигрыватель ещё подключается.":!ready?"Общая громкость Stillwave 0%. Подними её в настройках, чтобы будильник было слышно.":"");
