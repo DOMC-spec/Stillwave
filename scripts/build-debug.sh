@@ -23,7 +23,7 @@ PY
 "$BT/aapt2" compile --dir "$SRC/res" -o "$W/resources.zip"
 assets=(); [[ ! -d "$SRC/assets" ]] || assets=(-A "$SRC/assets")
 "$BT/aapt2" link -I "$PLAT" --manifest "$W/AndroidManifest.xml" --java "$W/gen" \
-  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 9 --version-name '1.6.2' \
+  --custom-package io.domc.stillwave --min-sdk-version 26 --target-sdk-version 35 --version-code 10 --version-name '1.7.0' \
   --debug-mode -0 ogg -0 wav -0 mp3 -0 m4a -0 flac "${assets[@]}" -o "$W/resources.apk" "$W/resources.zip"
 # Preserve paths containing spaces; use class files via a jar to keep d8 arguments short.
 mapfile -d '' -t javafiles < <(find "$SRC/java" "$W/gen" -type f -name '*.java' -print0)
@@ -31,7 +31,8 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 
   -bootclasspath "$BT/core-lambda-stubs.jar:$PLAT" -g -d "$W/classes" "${javafiles[@]}"
 java -m jdk.jartool/sun.tools.jar.Main --create --no-manifest --file "$W/app.jar" -C "$W/classes" .
 "$BT/d8" --debug --min-api 26 --lib "$PLAT" --output "$W/dex" "$W/app.jar"
-(cd "$W/dex" && zip -q -0 "$W/resources.apk" classes*.dex)
+# Compact only DEX ZIP storage; raw audio resources remain stored and byte-identical.
+(cd "$W/dex" && zip -q -9 "$W/resources.apk" classes*.dex)
 "$BT/zipalign" -P 16 -f 4 "$W/resources.apk" "$W/aligned.apk"
 KS=${STILLWAVE_DEBUG_KEYSTORE:-$HOME/.local/share/stillwave/beta-test.keystore}
 if [[ ! -f $KS && -n ${STILLWAVE_DEBUG_KEYSTORE:-} ]]; then
