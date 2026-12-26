@@ -533,7 +533,7 @@ public final class MainActivity extends Activity {
     }
     private void addActivityProfile(){
         activityPanel=col();activityPanel.setVisibility(View.GONE);
-        LinearLayout card=box(color(R.color.sw_surface),18);activityTitle=eyebrow("");add(card,activityTitle);gap(card,7);
+        LinearLayout card=box(color(R.color.sw_surface),18);activityTitle=tx("",20,color(R.color.sw_on_surface),true);add(card,activityTitle);gap(card,7);
         rhythmLabel=tx("",17,color(R.color.sw_on_surface),true);add(card,rhythmLabel);
         rhythmSlider=new MaterialSlider(this,color(R.color.sw_primary));rhythmSlider.setMax(100);
         add(card,rhythmSlider);listenActivity(rhythmSlider,false);
@@ -602,7 +602,7 @@ public final class MainActivity extends Activity {
         activityPanel.setVisibility(show?View.VISIBLE:View.GONE);if(!show)return;
         boolean newScene=!s.scene.equals(previous);
         syncing=true;
-        text(activityTitle,walkingScene?"РИТМ ПРОГУЛКИ":"РИТМ ФОКУСА");
+        text(activityTitle,walkingScene?"Ритм прогулки":"Ритм фокуса");
         if(newScene||!rhythmSlider.isPressed())rhythmSlider.setProgress(Math.round(s.rhythm*100));
         if(newScene||!manualSlider.isPressed())manualSlider.setProgress(Math.round(s.walkBpm));
         text(rhythmLabel,rhythmText(s.lofi,rhythmSlider.getProgress()));
@@ -610,7 +610,7 @@ public final class MainActivity extends Activity {
         if(!range.equals(rhythmSlider.getContentDescription()))rhythmSlider.setContentDescription(range);
         lofiSwitch.setChecked(s.lofi);walkPanel.setVisibility(walkingScene?View.VISIBLE:View.GONE);
         boolean silent=s.levels[MixProfile.SLEEP_MUSIC]<=0;musicHint.setVisibility(silent?View.VISIBLE:View.GONE);
-        if(silent)text(musicHint,"Музыкальный слой выключен. В микшере открой все слои → «Генераторы музыки» и прибавь «Музыка сцены».");
+        if(silent)text(musicHint,"Музыкальный слой выключен. Прибавьте «Музыка сцены» в микшере.");
         if(walkingScene){
             text(manualLabel,manualText(manualSlider.getProgress()));stepSwitch.setChecked(s.walkSync||optIn.pending);
             stepSwitch.setEnabled(!optIn.pending&&(s.walkSync||s.stepAvailable||stepHardware));
@@ -628,7 +628,7 @@ public final class MainActivity extends Activity {
     }
     private void addSleepProfile(){
         sleepPanel=col();sleepPanel.setVisibility(View.GONE);
-        LinearLayout card=box(color(R.color.sw_surface),18);add(card,eyebrow("ПРОФИЛЬ МУЗЫКИ СНА"));gap(card,4);
+        LinearLayout card=box(color(R.color.sw_surface),18);add(card,tx("Профиль музыки сна",20,color(R.color.sw_on_surface),true));gap(card,4);
         add(card,tx("В глубоком профиле ноты появляются реже. В классическом мелодия меняется чаще.",14,color(R.color.sw_muted),false));
         sleepChoices=new RadioGroup(this);sleepChoices.setOrientation(LinearLayout.VERTICAL);sleepChoices.setSaveEnabled(false);
         deepChoice=profileChoice("Глубокий");classicChoice=profileChoice("Классический");
