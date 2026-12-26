@@ -205,6 +205,17 @@ public final class UiProbe extends Instrumentation {
         idle(()->{
             require(visibleSliders(root)==18,"Full scope lost expanded categories");
             for(int i=0;i<18;i++)require(((SeekBar)find(root,labels[i],false)).getProgress()==gains[i],"Filter changed gain: "+labels[i]);
+            require(button("Подробный").isSelected()&&button("Баланс").performClick(),"No local switch to Balance");
+        });
+        idle(()->{
+            require(button("Баланс").isSelected(),"Local mode not selected");
+            require(activity.getSharedPreferences("ui_v1",android.content.Context.MODE_PRIVATE).getBoolean("mixer_layout_v2",false),"Local mode didn't persist Settings preference");
+            require(button("Подробный").performClick(),"No local switch to detailed mixer");
+        });
+        idle(()->{
+            require(button("Подробный").isSelected()&&!activity.getSharedPreferences("ui_v1",android.content.Context.MODE_PRIVATE).getBoolean("mixer_layout_v2",true),"Detailed mode not persisted");
+            require(visibleSliders(root)==18,"Local modes lost expanded categories");
+            for(int i=0;i<18;i++)require(((SeekBar)find(root,labels[i],false)).getProgress()==gains[i],"Switching modes changed gain: "+labels[i]);
         });
     }
     private java.util.ArrayList<SeekBar> ranges(View v){
