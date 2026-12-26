@@ -4,7 +4,7 @@
 
 **Blocked by:** SW-UX01.
 
-**Status:** ready-for-agent
+**Status:** implemented; native compile and targeted checks passed, expanded QA pending
 
 - [ ] Один native transport на всех 3 вкладках; одинаковое действие/состояние, отмена подготовки, пауза, остановка; navigation не запускает звук.
 - [ ] Общая навигационная точка входа для route/back/title; originating scroll/focus/draft при back/recreation; доступ к существующим функциям.
