@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private static final int STEP_REQUEST=2401,AUTO_STEP_REQUEST=2402;
     private static final String FAVORITES_KEY="favorite_scenes_v1";
     private FavoriteScenes favorites;
-    private boolean autoPermissionPending,autoPermissionGranted;
+    private String autoPermissionToken;
     private Part bookmark,autoButton,scenarioButton;
     private TextView whyAuto;
     private final ArrayList<View> sessionActions=new ArrayList<>();
@@ -113,7 +113,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         favorites=new FavoriteScenes(ui.getAll().get(FAVORITES_KEY));
-        if(state!=null){autoPermissionPending=state.getBoolean("autoPending");autoPermissionGranted=state.getBoolean("autoGrant");}
+        if(state!=null)autoPermissionToken=state.getString("autoPermissionToken");
         stepHardware=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_STEP_DETECTOR);
         if(state!=null){exactBalanceExpanded=state.getBoolean("exactBalanceExpanded");optIn.pending=state.getBoolean("stepPrompt");optIn.granted=state.getBoolean("applyStepGrant");optIn.revision=state.getLong("stepRevision");
             sections.restore(state.getInt("allOpen"),state.getInt("activeOpen",sections.activeOpen),state.getBoolean("activeOnly",sections.activeOnly));tab=Math.max(0,Math.min(2,state.getInt("tab")));int[] pos=state.getIntArray("scroll");if(pos!=null&&pos.length==3)System.arraycopy(pos,0,scrollPositions,0,3);}
@@ -136,7 +136,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){visible=false;handler.removeCallbacks(tick);if(art!=null)art.update(index(),false);super.onStop();}
     @Override public Object onRetainNonConfigurationInstance(){return binding;}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(appearanceDialog!=null)appearanceDialog.dismiss();if(transportConfirm!=null)transportConfirm.dismiss();removePageBack();removeImmersiveBack();if(binding!=null)binding.detach(this,isChangingConfigurations());service=null;super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putBoolean("autoPending",autoPermissionPending);out.putBoolean("autoGrant",autoPermissionGranted);out.putIntArray("scroll",scrollPositions);savePages(out);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);scrollPositions[tab]=scroll.getScrollY();out.putBoolean("immersed",immersion!=null);out.putBoolean("nightArt",nightArt);out.putInt("tab",tab);out.putBoolean("exactBalanceExpanded",exactBalanceExpanded);out.putBoolean("stepPrompt",optIn.pending);out.putBoolean("applyStepGrant",optIn.granted);out.putLong("stepRevision",optIn.revision);out.putInt("allOpen",sections.allOpen);out.putInt("activeOpen",sections.activeOpen);out.putBoolean("activeOnly",sections.activeOnly);out.putString("autoPermissionToken",autoPermissionToken);out.putIntArray("scroll",scrollPositions);savePages(out);}
     @Override public void onBackPressed(){if(immersion!=null)closeImmersion();else if(!pages.isEmpty())closePage();else if(tab!=0)go(0);else super.onBackPressed();}
     // Read through Resources at view creation: v31 overlays select the current system tones.
     private int color(int role){return getColor(role);}
@@ -284,6 +284,7 @@ public final class MainActivity extends Activity {
             case "scenarioEditor":
                 if(draft!=null)try{ScenarioPlan plan=ScenarioPlan.valueOf(draft.getString("plan",""));showPage(key,plan.label,draft,this::buildScenarioEditor);}catch(IllegalArgumentException ignored){}
                 break;
+            case "auto": showPage(key,"Авто",draft,this::buildAutoEditor); break;
             // SW-UX route owners: insert your unique key(s) here. Never apply draft on restoration.
             default: break;
         }
@@ -585,8 +586,8 @@ public final class MainActivity extends Activity {
         selectMixerButton(detailed,!padMode);selectMixerButton(balance,padMode);
         addShortcut(modes,detailed);addShortcut(modes,balance);add(body,modes);gap(body,8);
         addActivityProfile();addSleepProfile();addMixerView();gap(body,12);
-        LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("По времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Настройка баланса по часам телефона",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
-        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Адаптация по местному времени");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));add(body,adaptive);gap(body,8);
+        LinearLayout adaptive=row();adaptive.setBackground(shape(color(R.color.sw_surface),17));pad(adaptive,13,7);LinearLayout words=col();add(words,tx("Баланс по времени суток",16,color(R.color.sw_on_surface),true));gap(words,3);adaptCaption=tx("Меняет баланс, не сцену",12,color(R.color.sw_muted),false);add(words,adaptCaption);weight(adaptive,words,WR);
+        adapt=new Switch(this);adapt.setTrackTintList(null);adapt.setThumbTintList(null);adapt.setTrackResource(R.drawable.sw_switch_track);adapt.setThumbResource(R.drawable.sw_switch_thumb);adapt.setSplitTrack(false);adapt.setSwitchMinWidth(d(52));adapt.setContentDescription("Баланс по времени суток");adapt.setMinimumHeight(d(48));adapt.setMinimumWidth(d(50));adapt.setOnCheckedChangeListener((b,on)->{if(!syncing&&service!=null){service.setAdaptive(on);refresh();}});adaptive.addView(adapt,lp(WR,WR));adaptive.setOnClickListener(v->{if(adapt.isEnabled())adapt.toggle();});adaptive.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);add(body,adaptive);gap(body,8);
         gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
     private static boolean walk(PlaybackService.State s){return s!=null&&!s.waking&&"walk".equals(s.scene);}
@@ -629,10 +630,15 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
         super.onRequestPermissionsResult(code,names,results);
         if(code==AUTO_STEP_REQUEST){
-            if(!autoPermissionPending)return;
-            autoPermissionPending=false;
-            autoPermissionGranted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
-            if(!autoPermissionGranted)toast("Без доступа к шагам Авто учитывает только другие выбранные признаки.");
+            String request=autoPermissionToken;autoPermissionToken=null;
+            Bundle draft=autoEditorDraft();
+            if(draft!=null&&request!=null&&request.equals(draft.getString("permissionToken"))){
+                boolean granted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&hasStepPermission();
+                // Permission changes only the currently open draft; Save is still required.
+                if(AutoEditorDraft.acceptGrant(request,draft.getString("permissionToken"),draft.getBoolean("autoOn"),granted))draft.putBoolean("movement",true);
+                draft.remove("permissionToken");
+                if(!granted)toast("Без доступа к шагам Авто учитывает только другие выбранные признаки.");
+            }
             refresh();return;
         }
         if(code!=STEP_REQUEST)return;
@@ -938,11 +944,6 @@ public final class MainActivity extends Activity {
         if(s!=null&&optIn.granted&&optIn.consume(walk(s),s.mixRevision,hasStepPermission())){
             service.setWalkSync(true);s=service.snapshot();
         }
-        if(s!=null&&autoPermissionGranted){
-            autoPermissionGranted=false;
-            if(s.smartAuto&&!s.waking&&hasStepPermission()&&!service.setAutoMovement(true))toast("Датчик шагов недоступен.");
-            s=service.snapshot();
-        }
         refreshActivityProfile(s);refreshSleepProfile(s);
         for(View action:sessionActions)action.setEnabled(s!=null&&!s.waking);
         if(autoButton!=null){
@@ -977,7 +978,7 @@ public final class MainActivity extends Activity {
                 modeParts[i].setBackground(surface(color(on?R.color.sw_secondary:R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}
             selectedColor=selected;
         }
-        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
+        if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s==null?"Подключение…":s.adaptive?("Вкл. · "+dayPart()+" баланс. Не меняет сцену и ручные уровни."):"Выкл. · Меняет баланс текущей сцены, не саму сцену.");}
         if(tab==1&&mixerSceneLabel!=null){text(mixerSceneLabel,s==null?"Подключение…":NAMES[n]);saveMixerButton.setEnabled(s!=null);}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
             if(s==null||!available[i]){
@@ -1203,43 +1204,86 @@ public final class MainActivity extends Activity {
         timerEditorActions(content,draft,"Начать сценарий",()->{int minutes=validatedMinutes(field,1,120);if(minutes<0)return;service.setScenario(plan,minutes);service.play();closePage();refresh();});
     }
     private String clockMinute(int value){return String.format(Locale.ROOT,"%02d:%02d",value/60,value%60);}
-    private Part timeField(String label,int[] schedule,int i){
-        Part btn=wordButton(label+" · "+clockMinute(schedule[i]),color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{});
-        btn.setOnClickListener(v->{
-            TimePickerDialog pick=new TimePickerDialog(this,(view,h,m)->{
-                schedule[i]=h*60+m;String title=label+" · "+clockMinute(schedule[i]);text((TextView)btn.getChildAt(0),title);btn.setContentDescription(title);
-            },schedule[i]/60,schedule[i]%60,true);pick.setTitle(label);pick.show();
-        });
-        return btn;
+    private Bundle autoEditorDraft(){
+        if(!pages.isEmpty()&&pages.get(pages.size()-1).key.equals("auto"))return pageDraft();
+        if(pendingPages!=null&&!pendingPages.isEmpty()){
+            Bundle entry=pendingPages.get(pendingPages.size()-1);
+            if("auto".equals(entry.getString("key")))return entry.getBundle("draft");
+        }
+        return null;
+    }
+    private EditText autoTimeField(LinearLayout container,Bundle draft,String key,String label){
+        add(container,tx(label+" · ЧЧ:ММ",15,color(R.color.sw_on_surface),true));
+        EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
+        field.setText(draft.getString(key));field.setContentDescription(label+", ЧЧ:ММ");field.setMinimumHeight(d(56));add(container,field);
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){draft.putString(key,s.toString());field.setError(null);}
+            public void afterTextChanged(android.text.Editable s){}
+        });return field;
     }
     private void autoDialog(){
         PlaybackService.State state=service==null?null:service.snapshot();if(state==null||state.waking)return;
-        LinearLayout form=fields();Switch enabled=styledSwitch("Автоматический выбор сцены");enabled.setText("Автоматический выбор сцены");enabled.setChecked(state.smartAuto);add(form,enabled);
-        add(form,tx("По местному времени Stillwave выберет фон для дня, отдыха или сна. Кнопка «Слушать» остаётся за тобой. Выбор сцены вручную выключает Авто.",14,color(R.color.sw_muted),false));
-        gap(form,14);add(form,eyebrow("МОЙ РЕЖИМ"));gap(form,5);
-        int[] schedule={state.bedtimeMinute,state.wakeMinute};
-        LinearLayout times=adaptiveRow();addShortcut(times,timeField("Ложусь",schedule,0));addShortcut(times,timeField("Встаю",schedule,1));add(form,times);
-        gap(form,4);add(form,tx("Расписание меняет фон, но не ставит будильник.",13,color(R.color.sw_muted),false));
-        gap(form,12);Switch light=styledSwitch("Учитывать освещение");light.setText("Учитывать освещение");light.setChecked(state.autoLight);light.setEnabled(state.autoLightAvailable||state.autoLight);add(form,light);
-        if(!state.autoLightAvailable)add(form,tx("Датчик освещения недоступен. Авто может работать по расписанию.",13,color(R.color.sw_muted),false));
-        Switch movement=styledSwitch("Учитывать шаги");movement.setText("Учитывать шаги");movement.setChecked(state.autoMovement);movement.setEnabled(!autoPermissionPending&&(state.autoMovement||stepHardware||state.stepAvailable));add(form,movement);
-        boolean canLight=state.autoLightAvailable||state.autoLight,canMove=state.autoMovement||stepHardware||state.stepAvailable;
-        if(!canMove)add(form,tx("Датчик шагов не найден. Авто работает и без него.",13,color(R.color.sw_muted),false));
-        Runnable sensors=()->{light.setEnabled(enabled.isChecked()&&canLight);movement.setEnabled(enabled.isChecked()&&canMove&&!autoPermissionPending);};
-        sensors.run();enabled.setOnCheckedChangeListener((btn,on)->sensors.run());
-        add(form,tx("Датчики необязательны. Без GPS, микрофона и записи маршрута.",13,color(R.color.sw_muted),false));
-        AlertDialog dlg=dialog("Авто").setView(scrollForm(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
-        dlg.setOnShowListener(x->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(schedule[0]==schedule[1]){toast("Укажи разное время сна и подъёма");return;}
-            if(service==null||service.snapshot().waking){dlg.dismiss();toast("Настройки не изменены");return;}
-            boolean on=enabled.isChecked(),track=movement.isChecked();
-            service.setAutoSchedule(schedule[0],schedule[1]);service.setAutoLight(light.isChecked());
-            service.setSmartAuto(on);dlg.dismiss();
+        Bundle draft=new Bundle();draft.putBoolean("autoOn",state.smartAuto);draft.putBoolean("light",state.autoLight);draft.putBoolean("movement",state.autoMovement);
+        draft.putString("bed",clockMinute(state.bedtimeMinute));draft.putString("wake",clockMinute(state.wakeMinute));
+        showPage("auto","Авто",draft,this::buildAutoEditor);
+    }
+    private void buildAutoEditor(LinearLayout content,Bundle draft){
+        LinearLayout choosing=box(color(R.color.sw_surface),18);
+        Switch enabled=styledSwitch("Выбирать сцену автоматически");enabled.setText("Выбирать сцену автоматически");enabled.setChecked(draft.getBoolean("autoOn"));add(choosing,enabled);
+        add(choosing,tx("Сцена зависит от местного времени. Вручную выбранная сцена выключает Авто. Таймер, сценарий и пробуждение временно приостанавливают Авто.",14,color(R.color.sw_muted),false));
+        gap(choosing,6);TextView reason=tx("",13,color(R.color.sw_muted),false);add(choosing,reason);add(content,choosing);
+        gap(content,12);add(content,eyebrow("РАСПИСАНИЕ"));gap(content,6);
+        LinearLayout schedule=box(color(R.color.sw_surface),18);
+        LinearLayout times=adaptiveRow();LinearLayout bedWrap=col(),wakeWrap=col();
+        EditText bedtime=autoTimeField(bedWrap,draft,"bed","Ложусь"),wake=autoTimeField(wakeWrap,draft,"wake","Встаю");
+        addShortcut(times,bedWrap);addShortcut(times,wakeWrap);add(schedule,times);
+        add(schedule,tx("Не ставит будильник и не запускает звук. Адаптация по времени суток в микшере меняет только баланс текущей сцены, не саму сцену. Ручные уровни сохраняются.",13,color(R.color.sw_muted),false));add(content,schedule);
+        gap(content,12);add(content,eyebrow("ДАТЧИКИ"));gap(content,6);LinearLayout sensors=box(color(R.color.sw_surface),18);
+        Switch light=styledSwitch("Учитывать освещение");light.setText("Учитывать освещение");light.setChecked(draft.getBoolean("light"));add(sensors,light);
+        TextView lightNote=tx("",13,color(R.color.sw_muted),false);add(sensors,lightNote);
+        Switch movement=styledSwitch("Учитывать шаги");movement.setText("Учитывать шаги");movement.setChecked(draft.getBoolean("movement"));add(sensors,movement);
+        TextView stepNote=tx("",13,color(R.color.sw_muted),false);add(sensors,stepNote);
+        gap(sensors,6);add(sensors,tx("Датчики необязательны. Без GPS, микрофона и записи маршрута.",13,color(R.color.sw_muted),false));add(content,sensors);
+        gap(content,14);Part save=wordButton("Сохранить Авто",color(R.color.sw_primary),color(R.color.sw_on_accent),()->{
+            if(pageDraft()!=draft||service==null||service.snapshot().waking||autoPermissionToken!=null)return;
+            int bed=AutoEditorDraft.minute(draft.getString("bed")),rise=AutoEditorDraft.minute(draft.getString("wake"));
+            if(bed<0){bedtime.setError("Введите время ЧЧ:ММ");bedtime.requestFocus();return;}
+            if(rise<0||!AutoEditorDraft.valid(draft.getString("bed"),draft.getString("wake"))){wake.setError(rise<0?"Введите время ЧЧ:ММ":"Укажите разное время сна и подъёма");wake.requestFocus();return;}
+            PlaybackService.State live=service.snapshot();boolean on=draft.getBoolean("autoOn");
+            // Disable first when requested, so updating a disabled schedule cannot cause an Auto scene change.
+            if(!on)service.setSmartAuto(false);
+            service.setAutoSchedule(bed,rise);service.setAutoLight(draft.getBoolean("light")&&(live.autoLightAvailable||live.autoLight));
+            boolean track=draft.getBoolean("movement");
             if(!track)service.setAutoMovement(false);
-            else if(on&&hasStepPermission()){if(!service.setAutoMovement(true))toast("Датчик шагов недоступен.");}
-            else if(on&&!autoPermissionPending){autoPermissionPending=true;requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},AUTO_STEP_REQUEST);}
-            refresh();
-        }));dlg.show();
+            else if(on&&(!hasStepPermission()||!service.setAutoMovement(true))){service.setAutoMovement(false);toast("Датчик шагов недоступен. Авто работает по расписанию.");}
+            if(on)service.setSmartAuto(true);
+            closePage();
+        });add(content,save);gap(content,8);add(content,wordButton("Отмена",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::closePage));
+        final boolean[] rendering={false};
+        Runnable update=()->{
+            PlaybackService.State live=service==null?null:service.snapshot();boolean ready=live!=null&&!live.waking,active=draft.getBoolean("autoOn"),permitted=hasStepPermission();
+            boolean lightAvailable=live!=null&&live.autoLightAvailable,stepAvailable=live!=null&&live.stepAvailable;
+            boolean stepHardwarePresent=stepHardware||stepAvailable,waiting=autoPermissionToken!=null;
+            rendering[0]=true;enabled.setEnabled(ready);bedtime.setEnabled(ready);wake.setEnabled(ready);
+            light.setEnabled(ready&&active&&(lightAvailable||draft.getBoolean("light")));
+            movement.setEnabled(ready&&active&&!waiting&&(stepAvailable||!permitted&&stepHardwarePresent||draft.getBoolean("movement")));
+            movement.setChecked(draft.getBoolean("movement"));rendering[0]=false;
+            text(reason,live==null?"Подключение…":live.smartAuto?live.autoReason:"Авто выключен. Сцену выбираешь ты.");
+            text(lightNote,live==null?"Подключение…":lightAvailable?"По желанию.":"Датчик недоступен. Авто работает по расписанию.");
+            text(stepNote,live==null?"Подключение…":waiting?"Ожидание разрешения Android…":!stepHardwarePresent||permitted&&!stepAvailable?"Датчик недоступен. Авто работает по расписанию.":!permitted?"Требуется разрешение Android на физическую активность.":"Разрешение получено; изменения вступят в силу после сохранения.");
+            save.setEnabled(ready&&!waiting);
+        };
+        enabled.setOnCheckedChangeListener((btn,on)->{if(rendering[0])return;draft.putBoolean("autoOn",on);if(!on){draft.remove("permissionToken");}update.run();});
+        light.setOnCheckedChangeListener((btn,on)->{if(!rendering[0])draft.putBoolean("light",on);});
+        movement.setOnCheckedChangeListener((btn,on)->{
+            if(rendering[0])return;
+            if(!on||hasStepPermission()){draft.putBoolean("movement",on);if(!on){draft.remove("permissionToken");}update.run();return;}
+            if(service==null||service.snapshot().waking||!draft.getBoolean("autoOn")||!stepHardware||autoPermissionToken!=null){update.run();return;}
+            autoPermissionToken=UUID.randomUUID().toString();draft.putString("permissionToken",autoPermissionToken);update.run();
+            requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION},AUTO_STEP_REQUEST);
+        });
+        update.run();pageRefresh(update);
     }
     private void statsDialog(){
         if(service==null)return;LinearLayout form=fields();
