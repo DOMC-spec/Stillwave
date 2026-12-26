@@ -7,7 +7,10 @@ def method(name):
     i=A.index('void '+name+'('); j=A.index('\n    }',i); return A[i:j]
 class SimpleLaunch(unittest.TestCase):
     def test_one_tap_without_advanced_faders(self):
-        home=method('scenePage'); self.assertIn('transport(body)',home)
+        home=method('scenePage'); shell=method('build')
+        self.assertIn('transport(root)',shell)
+        self.assertLess(shell.index('transport(root)'),shell.index('add(root,nav)'))
+        for page in ['scenePage','mixerPage','timersPage']: self.assertNotIn('transport(',method(page))
         for advanced in ['addMixerView()', 'addActivityProfile()', 'addSleepProfile()']: self.assertNotIn(advanced,home)
         studio=method('mixerPage')
         for entry in ['addActivityProfile()', 'addSleepProfile()', 'addMixerView()']: self.assertIn(entry,studio)
