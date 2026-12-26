@@ -48,6 +48,13 @@ public final class UiProbe extends Instrumentation {
             checkTransportShell();
             idle(()->{
                 require(button("Моя коллекция").isShown(),"Collection shortcut missing");
+                View firstRoute=button("Погружение");int routeY=-1;
+                for(String label:new String[]{"Погружение","Моя коллекция","Авто","Сценарии"}){
+                    View route=button(label);int[] pos=position(route);
+                    require(route.getHeight()>=dp(48)&&route.isClickable()&&route.isEnabled(),"Destination is not a full accessible action: "+label);
+                    require(pos[0]==position(firstRoute)[0]&&route.getWidth()==firstRoute.getWidth()&&pos[1]>routeY,"Destination rows do not share the compact column: "+label);
+                    routeY=pos[1];
+                }
                 require(firstSlider(activity.getWindow().getDecorView())==null,"Advanced layer controls leaked onto home");
                 boolean previouslySaved=find(activity.getWindow().getDecorView(),"Убрать из избранного: Фокус",false)!=null;
                 String add="В избранное: Фокус", remove="Убрать из избранного: Фокус";

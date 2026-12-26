@@ -32,6 +32,10 @@ final class Glyph extends View {
             case "info":c.drawCircle(12,12,8.6f,p);c.drawLine(12,11,12,16,p);p.setStyle(Paint.Style.FILL);c.drawCircle(12,7.6f,1.1f,p);break;
             case "saved-fill":p.setStyle(Paint.Style.FILL);poly(c,6,20,6,4,18,4,18,20,12,16,6,20);break;
             case "saved":poly(c,6,20,6,4,18,4,18,20,12,16,6,20);break;
+            case "immersion":poly(c,12,2,14.8f,9.2f,22,12,14.8f,14.8f,12,22,9.2f,14.8f,2,12,9.2f,9.2f,12,2);break;
+            case "collection":c.drawRoundRect(3,6,17,21,2,2,p);poly(c,7,3,20,3,20,17);poly(c,7,10,13,10);poly(c,7,14,13,14);break;
+            case "auto":c.drawCircle(12,12,4,p);for(int i=0;i<8;i++){c.save();c.rotate(i*45,12,12);c.drawLine(12,2,12,5,p);c.restore();}break;
+            case "scenario":for(int i=0;i<3;i++){float y=5+7*i,x=i==1?16:8;c.drawLine(3,y,x-2,y,p);c.drawCircle(x,y,2,p);c.drawLine(x+2,y,21,y,p);}break;
             case "arrow":poly(c,10,6,16,12,10,18);break;
             default:c.drawCircle(12,12,7,p);
         }c.restore();
