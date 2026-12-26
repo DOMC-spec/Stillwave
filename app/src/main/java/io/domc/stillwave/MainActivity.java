@@ -206,43 +206,59 @@ public final class MainActivity extends Activity {
         }
         add(root,nav);refresh();ScrollView target=scroll;int y=scrollPositions[tab];target.post(()->{if(target==scroll)target.scrollTo(0,y);});
     }
+    /** One accessible destination: the title, supporting text and icon are a single hit target. */
+    private final class SceneEntry extends Part {
+        final TextView subtitle;
+        SceneEntry(String icon,String title,String hint,Runnable action){
+            super(Color.TRANSPARENT,0,action);
+            setGravity(Gravity.START|Gravity.CENTER_VERTICAL);setMinimumHeight(d(60));pad(this,14,9);
+            addView(new Glyph(MainActivity.this,icon,color(R.color.sw_secondary)),lp(24,24));gap(this,12);
+            LinearLayout words=col();add(words,tx(title,16,color(R.color.sw_on_surface),true));gap(words,2);
+            subtitle=tx(hint,14,color(R.color.sw_muted),false);add(words,subtitle);weight(this,words,WR);
+            gap(this,8);addView(new Glyph(MainActivity.this,"arrow",color(R.color.sw_muted)),lp(20,20));
+            asButton(this,title);words.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        void hint(String value){text(subtitle,value);}
+    }
+    private void sceneDivider(LinearLayout list){
+        View divider=new View(this);divider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        divider.setBackgroundColor(color(R.color.sw_track));divider.setAlpha(.45f);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(FULL,Math.max(1,d(.5f)));
+        params.leftMargin=d(50);params.rightMargin=d(14);list.addView(divider,params);
+    }
     private void scenePage(){
-        LinearLayout hero=col();hero.setBackground(shape(color(R.color.sw_surface),26));hero.setClipToOutline(true);
-        FrameLayout top=new FrameLayout(this);art=new WaveArt(this);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
-        sceneNo=tx("01  /  05",11,color(R.color.sw_on_surface),true);sceneNo.setLetterSpacing(.1f);sceneNo.setBackground(shape(color(R.color.sw_background),12));pad(sceneNo,10,5);FrameLayout.LayoutParams no=new FrameLayout.LayoutParams(WR,WR,Gravity.TOP|Gravity.START);no.setMargins(d(14),d(13),0,0);top.addView(sceneNo,no);
-        bookmark=iconButton("saved","В избранное",color(R.color.sw_surface),color(R.color.sw_on_surface),this::toggleFavorite);
-        FrameLayout.LayoutParams star=new FrameLayout.LayoutParams(d(48),d(48),Gravity.TOP|Gravity.END);
-        star.setMargins(d(10),d(10),d(10),0);top.addView(bookmark,star);
+        LinearLayout hero=col();hero.setBackground(shape(color(R.color.sw_surface),24));hero.setClipToOutline(true);
+        FrameLayout top=new FrameLayout(this);art=new WaveArt(this);art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);top.addView(art,new FrameLayout.LayoutParams(FULL,FULL));
         hero.addView(top,lp(FULL,getResources().getConfiguration().screenHeightDp<540?100:139));
-        LinearLayout feet=col();pad(feet,17,13);LinearLayout h=row();sceneName=tx("Фокус",34,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.045f);weight(h,sceneName,WR);
-        badge=tx("Пауза",12,color(R.color.sw_secondary),true);badge.setBackground(shape(color(R.color.sw_selected_surface),12));pad(badge,10,5);h.addView(badge);add(feet,h);gap(feet,4);
-        sceneSub=tx(LINES[0],14,color(R.color.sw_muted),false);add(feet,sceneSub);add(hero,feet);add(body,hero);gap(body,13);
-        transport(body);gap(body,7);
-        LinearLayout shortcuts=adaptiveRow();
-        addShortcut(shortcuts,wordButton("Моя коллекция",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::showCollection));
-        immersionEntry=wordButton("Погружение",color(R.color.sw_surface_high),color(R.color.sw_secondary),this::showImmersion);
-        addShortcut(shortcuts,immersionEntry);add(body,shortcuts);
-        gap(body,15);add(body,eyebrow("ЗВУКОВЫЕ СЦЕНЫ"));gap(body,8);
-        LinearLayout choices=null;int columns=sceneColumns();
+        LinearLayout feet=row();pad(feet,16,12);
+        LinearLayout words=col();sceneName=tx("Сцена",28,color(R.color.sw_on_surface),true);sceneName.setLetterSpacing(-.035f);
+        add(words,sceneName);gap(words,4);sceneSub=tx("Подключаем проигрыватель…",14,color(R.color.sw_muted),false);add(words,sceneSub);weight(feet,words,WR);gap(feet,12);
+        bookmark=iconButton("saved","В избранное",color(R.color.sw_surface_high),color(R.color.sw_on_surface),this::toggleFavorite);
+        bookmark.setBackground(surface(color(R.color.sw_surface_high),24));feet.addView(bookmark,lp(48,48));
+        add(hero,feet);add(body,hero);gap(body,12);
+        LinearLayout choiceRow=null;int columns=sceneColumns();
         for(int i=0;i<IDS.length;i++){
-            if(i%columns==0){choices=row();choices.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choices);}
+            if(i%columns==0){choiceRow=row();choiceRow.setGravity(Gravity.TOP);if(i>0)gap(body,5);add(body,choiceRow);}
             final int n=i;
             Part p=new ScenePart(color(R.color.sw_surface),17,()->withService(()->service.selectScene(IDS[n])));
-            modeParts[i]=p;p.setOrientation(LinearLayout.VERTICAL);pad(p,3,7);
+            modeParts[i]=p;p.setOrientation(LinearLayout.VERTICAL);p.setMinimumHeight(d(60));pad(p,3,7);
             modeIcons[i]=new Glyph(this,IDS[i],color(R.color.sw_muted));
             p.addView(modeIcons[i],lp(21,21));gap(p,5);
             modeLabels[i]=caption(p,NAMES[i],color(R.color.sw_muted),true);
             asButton(p,"Сцена: "+NAMES[i]);
-            if(i%columns!=0)gap(choices,5);
-            weight(choices,p,WR);
+            if(i%columns!=0)gap(choiceRow,5);
+            weight(choiceRow,p,WR);
         }
-        gap(body,9);LinearLayout modes=adaptiveRow();
-        autoButton=wordButton("Авто",color(R.color.sw_surface),color(R.color.sw_secondary),()->withService(this::autoDialog));
-        addShortcut(modes,autoButton);
-        scenarioButton=wordButton("Сценарии",color(R.color.sw_surface),color(R.color.sw_on_surface),()->withService(this::scenarioPicker));
-        sessionActions.add(scenarioButton);addShortcut(modes,scenarioButton);add(body,modes);
+        gap(body,12);LinearLayout destinations=col();destinations.setBackground(shape(color(R.color.sw_surface),22));destinations.setClipToOutline(true);
+        immersionEntry=new SceneEntry("immersion","Погружение","Три интерактивных вида",this::showImmersion);
+        add(destinations,immersionEntry);sceneDivider(destinations);
+        add(destinations,new SceneEntry("collection","Моя коллекция","Избранное и свои миксы",this::showCollection));sceneDivider(destinations);
+        autoButton=new SceneEntry("auto","Авто","Выбор сцены по расписанию",()->withService(this::autoDialog));
+        add(destinations,autoButton);sceneDivider(destinations);
+        scenarioButton=new SceneEntry("scenario","Сценарии","Готовые последовательности",()->withService(this::scenarioPicker));
+        sessionActions.add(scenarioButton);add(destinations,scenarioButton);add(body,destinations);
         whyAuto=tx("",14,color(R.color.sw_secondary),false);gap(body,5);add(body,whyAuto);
-        gap(body,10);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
+        gap(body,8);sessionStatus=tx("",13,color(R.color.sw_muted),false);add(body,sessionStatus);
     }
     private LinearLayout adaptiveRow(){
         return getResources().getConfiguration().screenWidthDp<320||getResources().getConfiguration().fontScale>1.3f?col():row();
@@ -661,11 +677,14 @@ public final class MainActivity extends Activity {
         }
         refreshActivityProfile(s);refreshSleepProfile(s);
         for(View action:sessionActions)action.setEnabled(s!=null&&!s.waking);
-        if(autoButton!=null){autoButton.setEnabled(s!=null&&!s.waking);String label=s!=null&&s.smartAuto?"Авто · вкл.":"Авто";
-            text((TextView)autoButton.getChildAt(0),label);if(!label.contentEquals(autoButton.getContentDescription()))autoButton.setContentDescription(label);}
+        if(autoButton!=null){
+            autoButton.setEnabled(s!=null&&!s.waking);String label=s!=null&&s.smartAuto?"Авто · вкл.":"Авто";
+            if(autoButton instanceof SceneEntry)((SceneEntry)autoButton).hint(s!=null&&s.smartAuto?"Включён автоматический выбор":"Выбор сцены по расписанию");
+            if(!label.contentEquals(autoButton.getContentDescription()))autoButton.setContentDescription(label);
+        }
         if(whyAuto!=null){boolean show=s!=null&&s.smartAuto;whyAuto.setVisibility(show?View.VISIBLE:View.GONE);if(show)text(whyAuto,"Почему эта сцена: "+s.autoReason);}
         if(bookmark!=null){boolean favorite=s!=null&&favorites.contains(s.scene);bookmark.setSelected(favorite);bookmark.setEnabled(s!=null&&!s.waking);
-            String label=(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[s==null?0:sceneIndex(s.scene)];
+            String label=s==null?"В избранное":(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[sceneIndex(s.scene)];
             if(!label.contentEquals(bookmark.getContentDescription()))bookmark.setContentDescription(label);
             ((Glyph)bookmark.getChildAt(0)).change(favorite?"saved-fill":"saved",color(favorite?R.color.sw_secondary:R.color.sw_on_surface));}
         if(immersion!=null){
@@ -681,9 +700,17 @@ public final class MainActivity extends Activity {
         int n=s==null?0:sceneIndex(s.scene);String timer="Без таймера";
         if(s!=null){if(s.sleepRemainingMs>0)timer="Таймер сна · "+duration(s.sleepRemainingMs);else if(s.pomodoro)timer=("break".equals(s.phase)?"Отдых":"Работа")+" · "+duration(s.phaseRemainingMs);if(!playing&&(s.pomodoro||s.sleepRemainingMs>0))timer+=" · пауза";}
         if(s!=null&&s.scenario!=null)timer=s.scenario.label+" · "+s.scenarioPhase+" · "+duration(s.scenarioRemainingMs)+(playing?"":" · пауза");
-        if(art!=null){art.update(n,playing&&visible&&immersion==null);text(sceneName,NAMES[n]);text(sceneSub,LINES[n]);text(sceneNo,String.format(Locale.ROOT,"%02d  /  %02d",n+1,IDS.length));text(badge,s==null?"Загрузка":loading?"Подготовка…":playing?"Играет":"Тихо");}
+        if(art!=null){
+            art.update(n,playing&&visible&&immersion==null);art.setAlpha(s==null?.45f:1f);
+            text(sceneName,s==null?"Сцена":NAMES[n]);text(sceneSub,s==null?"Подключаем проигрыватель…":LINES[n]);
+        }
         if(modeParts[0]!=null)for(Part part:modeParts)part.setEnabled(s!=null&&!s.waking);
-        if(modeParts[0]!=null && selectedColor!=n){for(int i=0;i<IDS.length;i++){boolean on=i==n;int co=on?color(R.color.sw_on_accent):color(R.color.sw_muted);modeParts[i].setBackground(surface(on?color(R.color.sw_secondary):color(R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}selectedColor=n;}
+        int selected=s==null?-2:n;
+        if(modeParts[0]!=null&&selectedColor!=selected){
+            for(int i=0;i<IDS.length;i++){boolean on=i==selected;int co=color(on?R.color.sw_on_accent:R.color.sw_muted);
+                modeParts[i].setBackground(surface(color(on?R.color.sw_secondary:R.color.sw_surface),17));modeIcons[i].change(IDS[i],co);modeLabels[i].setTextColor(co);modeParts[i].setSelected(on);}
+            selectedColor=selected;
+        }
         if(playPart!=null){String title=loading?"Отмена":playing?"Пауза":"Слушать";text(playText,title);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);}
         if(adapt!=null){syncing=true;adapt.setEnabled(s!=null);adapt.setChecked(s!=null&&s.adaptive);syncing=false;text(adaptCaption,s!=null&&s.adaptive?("Включён "+dayPart()+" баланс. Сохранённый микс задаёт основу; ручные правки важнее."):"Выкл. · Мягко меняет баланс по местным часам.");}
         for(int i=0;i<LAYERS.length;i++)if(sliders[i]!=null){
