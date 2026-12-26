@@ -289,6 +289,10 @@ public final class MainActivity extends Activity {
                 if(draft!=null)try{ScenarioPlan plan=ScenarioPlan.valueOf(draft.getString("plan",""));showPage(key,plan.label,draft,this::buildScenarioEditor);}catch(IllegalArgumentException ignored){}
                 break;
             case "alarmEditor": showPage(key,"Будильник",draft,this::buildAlarmEditor); break;
+            case "settings": showSettings();break;
+            case "stats": statsDialog();break;
+            case "about": showAbout();break;
+            case "credits": credits();break;
             // SW-UX route owners: insert your unique key(s) here. Never apply draft on restoration.
             default: break;
         }
@@ -1428,23 +1432,48 @@ public final class MainActivity extends Activity {
             refresh();
         }));dlg.show();
     }
-    private void statsDialog(){
-        if(service==null)return;LinearLayout form=fields();
-        Switch collect=styledSwitch("Считать время прослушивания");collect.setText("Считать время прослушивания");collect.setChecked(service.listeningStatsEnabled());add(form,collect);gap(form,7);
-        add(form,tx("Только на этом устройстве. Только время воспроизведения по сценам: без пауз, подготовки звука и полностью заглушённого микса. Громкость телефона не проверяется.",14,color(R.color.sw_muted),false));gap(form,13);
-        TextView totals=tx("",16,color(R.color.sw_on_surface),false);add(form,totals);gap(form,9);
+    private void statsDialog(){showPage("stats","Статистика прослушивания",null,this::buildStatsPage);}
+    private void buildStatsPage(LinearLayout form,Bundle draft){
+        LinearLayout opt=box(color(R.color.sw_surface),20);
+        Switch collect=styledSwitch("Считать время прослушивания");collect.setText("Считать время прослушивания");add(opt,collect);
+        gap(opt,5);add(opt,tx("Только на этом устройстве. Учитывается воспроизведение без пауз, подготовки звука и полностью заглушённых миксов.",14,color(R.color.sw_muted),false));
+        gap(opt,8);add(opt,tx("Системная громкость не проверяется. Истории отдельных сеансов нет.",13,color(R.color.sw_muted),false));add(form,opt);
+        gap(form,14);LinearLayout totalsCard=box(color(R.color.sw_surface),20);add(form,totalsCard);
+        TextView totals=tx("",20,color(R.color.sw_on_surface),true);add(totalsCard,totals);
+        TextView notice=tx("",14,color(R.color.sw_muted),false);gap(totalsCard,6);add(totalsCard,notice);
+        TextView[] values=new TextView[ListeningLedger.KEYS.length];
+        for(int i=0;i<values.length;i++){
+            String key=ListeningLedger.KEYS[i];gap(totalsCard,12);LinearLayout line=row();
+            weight(line,tx("wake".equals(key)?"Пробуждение":NAMES[sceneIndex(key)],15,color(R.color.sw_on_surface),false),WR);
+            values[i]=tx("—",15,color(R.color.sw_on_surface),true);line.addView(values[i],lp(WR,WR));add(totalsCard,line);
+        }
+        final boolean[] syncingStats={false};final long[] total={0L};
+        final Runnable[] updateRef={null};
+        gap(totalsCard,16);Part erase=wordButton("Очистить статистику",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->{
+            final PlaybackService expected=service;if(expected==null||total[0]<=0)return;
+            dialog("Очистить статистику?").setMessage("Время всех сцен обнулится. Миксы и избранное останутся.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Очистить",(a,i)->{
+                    if(service==expected){expected.clearListeningStats();updateRef[0].run();refresh();}
+                    else toast("Проигрыватель изменился. Повтори действие.");
+                }).show();
+        });add(totalsCard,erase);
         Runnable update=()->{
-            if(service==null){text(totals,"Проигрыватель отключён");return;}
-            long sum=0;StringBuilder lines=new StringBuilder();
-            for(String key:ListeningLedger.KEYS){long ms=service.listeningMillis(key);sum+=ms;
-                if(ms>0)lines.append("\n").append(key.equals("wake")?"Пробуждение":NAMES[sceneIndex(key)]).append(" · ").append(listened(ms));}
-            text(totals,"Всего · "+listened(sum)+lines);
-        };update.run();
-        collect.setOnCheckedChangeListener((btn,on)->{if(service!=null){service.setListeningStats(on);update.run();refresh();}});
-        Part erase=wordButton("Очистить статистику",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->dialog("Очистить статистику?").setMessage("Время всех сцен обнулится. Миксы и избранное останутся.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(a,i)->{if(service!=null){service.clearListeningStats();update.run();}}).show());add(form,erase);
-        AlertDialog dlg=dialog("Статистика прослушивания").setView(scrollForm(form)).setPositiveButton("Закрыть",null).create();
-        Runnable ticker=new Runnable(){public void run(){if(dlg.isShowing()){update.run();handler.postDelayed(this,1000);}}};
-        dlg.setOnDismissListener(a->handler.removeCallbacks(ticker));dlg.show();handler.postDelayed(ticker,1000);
+            PlaybackService current=service;syncingStats[0]=true;
+            collect.setEnabled(current!=null);if(current!=null)collect.setChecked(current.listeningStatsEnabled());
+            syncingStats[0]=false;long sum=0L;
+            for(int i=0;i<values.length;i++){
+                long ms=current==null?0:current.listeningMillis(ListeningLedger.KEYS[i]);sum+=ms;
+                text(values[i],current==null?"—":listened(ms));
+            }
+            total[0]=sum;text(totals,"Всего: "+(current==null?"—":listened(sum)));
+            text(notice,current==null?"Проигрыватель отключён":sum==0?"Данных пока нет.":"Итоги на устройстве.");
+            erase.setEnabled(current!=null&&sum>0);erase.setAlpha(erase.isEnabled()?1f:.5f);
+        };
+        updateRef[0]=update;collect.setOnCheckedChangeListener((btn,on)->{
+            if(syncingStats[0])return;PlaybackService current=service;
+            if(current!=null){current.setListeningStats(on);refresh();}else update.run();
+        });
+        update.run();pageRefresh(update);
     }
     private String listened(long ms){long sec=ms/1000;return sec<60?sec+" с":sec<3600?sec/60+" мин":sec/3600+" ч "+(sec/60)%60+" мин";}
     private void saveDialog(){
@@ -1490,50 +1519,92 @@ public final class MainActivity extends Activity {
     private void saveMix(String name,String val){
         mixes.edit().putString(name,val).apply();toast("Сохранено: "+name);closePage();
     }
-    private void showSettings(){
-        final boolean wasPad=MixerPresentation.isPad(ui);
-        LinearLayout form=fields();add(form,eyebrow("ВИД МИКШЕРА"));gap(form,5);
+    private void showSettings(){showPage("settings","Настройки",null,this::buildSettingsPage);}
+    private void settingsHeading(LinearLayout form,String title){TextView h=tx(title,18,color(R.color.sw_on_surface),true);if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);add(form,h);gap(form,8);}
+    private void buildSettingsPage(LinearLayout form,Bundle draft){
+        settingsHeading(form,"Воспроизведение");
+        LinearLayout output=box(color(R.color.sw_surface),20);add(form,output);
+        Switch concurrent=styledSwitch("Совместное воспроизведение");concurrent.setText("Совместное воспроизведение");add(output,concurrent);
+        add(output,tx("Можно слушать вместе с музыкой или видео. Во время звонков Android может приглушить звук. Отключение наушников всё равно ставит Stillwave на паузу.",14,color(R.color.sw_muted),false));
+        gap(output,16);
+        TextView masterLabel=tx("",16,color(R.color.sw_on_surface),true);add(output,masterLabel);
+        MaterialSlider master=new MaterialSlider(this,color(R.color.sw_primary));master.setMax(100);
+        master.setContentDescription("Общая громкость Stillwave");add(output,master);
+        TextView masterHint=tx("",13,color(R.color.sw_muted),false);add(output,masterHint);gap(output,6);
+        add(output,tx("Меняет только звук Stillwave, включая пробуждение. Не меняет системную громкость.",13,color(R.color.sw_muted),false));
+        final class MasterControls implements SeekBar.OnSeekBarChangeListener,Runnable {
+            boolean syncingControls,tracking,cancelled;PlaybackService dragService;
+            @Override public void run(){
+                PlaybackService current=service;PlaybackService.State state=current==null?null:current.snapshot();
+                syncingControls=true;concurrent.setEnabled(state!=null);master.setEnabled(state!=null);
+                if(state==null){
+                    if(tracking&&dragService!=current)dragService=null;
+                    master.setProgress(0);text(masterLabel,"Громкость Stillwave · —");
+                    text(masterHint,"Проигрыватель отключён. Значение неизвестно.");masterHint.setTextColor(color(R.color.sw_muted));
+                }else{
+                    concurrent.setChecked(state.sharedAudio);
+                    if(!tracking||dragService!=current)master.setProgress(Math.round(state.masterVolume*100));
+                    updateMasterText(masterLabel,masterHint,Math.round(state.masterVolume*100));
+                }
+                syncingControls=false;
+            }
+            void apply(int progress){
+                if(!master.isAttachedToWindow()||!master.isShown()||service==null){run();return;}
+                requestMasterVolume(progress,this);
+            }
+            @Override public void onProgressChanged(SeekBar s,int progress,boolean user){
+                if(!user||syncingControls)return;
+                if(tracking){if(dragService==null||dragService!=service)return;if(progress!=0)apply(progress);}
+                else apply(progress);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s){tracking=true;cancelled=false;dragService=service;}
+            @Override public void onStopTrackingTouch(SeekBar s){
+                boolean valid=!cancelled&&dragService!=null&&dragService==service;tracking=false;dragService=null;
+                if(valid&&s.getProgress()==0)apply(0);else run();
+            }
+        }
+        MasterControls controls=new MasterControls();master.setOnSeekBarChangeListener(controls);
+        master.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_CANCEL)controls.cancelled=true;return false;});
+        concurrent.setOnCheckedChangeListener((v,on)->{
+            if(controls.syncingControls)return;PlaybackService current=service;
+            if(current!=null){current.setSharedAudio(on);PlaybackService.State state=current.snapshot();if(state.error!=null&&!state.error.isEmpty())toast(state.error);}
+            controls.run();refresh();
+        });
+        gap(form,18);settingsHeading(form,"Вид микшера");LinearLayout mixer=box(color(R.color.sw_surface),20);add(form,mixer);
         RadioGroup choices=new RadioGroup(this);choices.setOrientation(RadioGroup.VERTICAL);
         RadioButton detailed=new RadioButton(this),balance=new RadioButton(this);
         RadioButton[] options={detailed,balance};String[] titles={"Подробный — все уровни отдельно","Баланс — двумерный регулятор"};
         for(int i=0;i<options.length;i++){RadioButton option=options[i];option.setId(View.generateViewId());option.setText(titles[i]);option.setTextColor(color(R.color.sw_on_surface));option.setTextSize(15);option.setMinHeight(d(48));choices.addView(option,new RadioGroup.LayoutParams(FULL,WR));}
-        add(form,choices);choices.check(wasPad?balance.getId():detailed.getId());
-        choices.setOnCheckedChangeListener((g,id)->MixerPresentation.setPad(ui,id==balance.getId()));
-        gap(form,14);add(form,eyebrow("ВОСПРОИЗВЕДЕНИЕ"));gap(form,6);
-        LinearLayout sharing=row();TextView name=tx("Совместное воспроизведение",16,color(R.color.sw_on_surface),true);weight(sharing,name,WR);
-        Switch concurrent=new Switch(this);concurrent.setTrackTintList(null);concurrent.setThumbTintList(null);concurrent.setTrackResource(R.drawable.sw_switch_track);concurrent.setThumbResource(R.drawable.sw_switch_thumb);concurrent.setSplitTrack(false);concurrent.setSwitchMinWidth(d(52));concurrent.setMinimumHeight(d(48));concurrent.setContentDescription("Совместное воспроизведение с другими приложениями");sharing.addView(concurrent,lp(WR,WR));add(form,sharing);
-        add(form,tx("Можно слушать вместе с музыкой или видео. Во время звонков Android может приглушить звук. Отключение наушников всё равно ставит Stillwave на паузу.",13,color(R.color.sw_muted),false));gap(form,16);
-        TextView masterLabel=tx("",16,color(R.color.sw_on_surface),true);add(form,masterLabel);
-        MaterialSlider master=new MaterialSlider(this,color(R.color.sw_primary));master.setMax(100);master.setContentDescription("Общая громкость Stillwave");add(form,master);
-        TextView masterHint=tx("",13,color(R.color.sw_muted),false);add(form,masterHint);
-        PlaybackService.State state=service==null?null:service.snapshot();
-        concurrent.setEnabled(state!=null);master.setEnabled(state!=null);
-        concurrent.setChecked(state!=null&&state.sharedAudio);master.setProgress(state==null?100:Math.round(state.masterVolume*100));
-        updateMasterText(masterLabel,masterHint,master.getProgress());
-        if(state==null)text(masterHint,"Проигрыватель ещё подключается. Открой настройки ещё раз.");
-        concurrent.setOnCheckedChangeListener((v,on)->{if(service!=null){service.setSharedAudio(on);PlaybackService.State current=service.snapshot();if(concurrent.isChecked()!=current.sharedAudio)concurrent.setChecked(current.sharedAudio);if(current.error!=null&&!current.error.isEmpty())toast(current.error);refresh();}else{concurrent.setEnabled(false);master.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}});
-        master.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&service!=null){service.setMasterVolume(progress/100f);updateMasterText(masterLabel,masterHint,progress);refresh();}else if(user){master.setEnabled(false);concurrent.setEnabled(false);text(masterHint,"Проигрыватель отключён. Открой настройки ещё раз.");}}
-            public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
+        add(mixer,choices);choices.check(MixerPresentation.isPad(ui)?balance.getId():detailed.getId());
+        choices.setOnCheckedChangeListener((g,id)->{
+            boolean padMode=id==balance.getId();if(MixerPresentation.isPad(ui)==padMode)return;
+            MixerPresentation.setPad(ui,padMode);
+            if(tab==1){scrollPositions[tab]=scroll.getScrollY();build();}
         });
-        gap(form,14);add(form,eyebrow("ЛИЧНОЕ"));gap(form,5);
-        Part stats=wordButton("Статистика прослушивания",color(R.color.sw_surface_high),color(R.color.sw_on_surface),()->withService(this::statsDialog));add(form,stats);
-        Part openMixer=wordButton("Открыть микшер",color(R.color.sw_surface),color(R.color.sw_secondary),()->{});add(form,openMixer);
-        AlertDialog settings=dialog("Настройки").setView(scrollForm(form)).setNeutralButton("О приложении",(a,i)->showAbout()).setPositiveButton("Готово",null).create();
-        openMixer.setOnClickListener(v->{settings.dismiss();go(1);});
-        settings.setOnDismissListener(a->{if(wasPad!=MixerPresentation.isPad(ui)){scrollPositions[tab]=scroll.getScrollY();build();}});settings.show();
+        gap(mixer,8);add(mixer,wordButton("Открыть микшер",color(R.color.sw_surface_high),color(R.color.sw_secondary),()->go(1)));
+        gap(form,18);settingsHeading(form,"Приложение");LinearLayout app=box(color(R.color.sw_surface),20);add(form,app);
+        SceneEntry stats=new SceneEntry("timer","Статистика прослушивания","Добровольно, без истории сеансов",this::statsDialog);add(app,stats);
+        sceneDivider(app);add(app,new SceneEntry("info","О приложении","Stillwave Beta "+appVersion(),this::showAbout));
+        Runnable update=()->{controls.run();stats.setEnabled(service!=null);stats.setAlpha(service==null?.5f:1f);};
+        update.run();pageRefresh(update);
     }
     private void updateMasterText(TextView label,TextView hint,int progress){
         text(label,"Громкость Stillwave · "+progress+"%");
-        text(hint,progress==0?"Внимание: при 0% не будет слышно и будильник Stillwave. Громкость телефона не изменяется.":"Меняет только звук Stillwave, включая пробуждение. Не меняет системную громкость.");
+        text(hint,progress==0?"Внимание: при 0% не будет слышно и будильник Stillwave.":"");
         hint.setTextColor(color(progress==0?R.color.sw_primary:R.color.sw_muted));
     }
-    private void showAbout(){
-        dialog("Stillwave").setMessage("Независимая студия фоновых звуков для DOMC. Все записи и сохранённые миксы находятся на устройстве. Для работы не нужны сеть, аккаунт, микрофон или геолокация.\n\nАдаптация баланса учитывает местное время. В сцене «Прогулка» можно отдельно разрешить датчик шага для подбора темпа, без записи маршрута. Регулируй громкость комфортно; Stillwave не является медицинским устройством.").setNegativeButton("Закрыть",null).setPositiveButton("Источники звуков",(a,b)->credits()).show();
-    }
-    private void credits(){
+    private String appVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){return "—";}}
+    private void showAbout(){showPage("about","О приложении",null,(form,draft)->{
+        LinearLayout info=box(color(R.color.sw_surface),20);add(form,info);
+        LinearLayout brand=row();brand.addView(new Glyph(this,"brand",color(R.color.sw_primary)),lp(28,28));gap(brand,8);weight(brand,tx("Stillwave",24,color(R.color.sw_on_surface),true),WR);add(info,brand);
+        gap(info,8);add(info,tx("Версия "+appVersion()+" Beta · DOMC",15,color(R.color.sw_muted),false));gap(info,12);
+        add(info,tx("Независимая студия фоновых звуков. Все записи и сохранённые миксы находятся на устройстве, без аккаунта и сети.",15,color(R.color.sw_on_surface),false));
+        gap(info,12);add(info,tx("Адаптация баланса учитывает местное время. Датчик шага используется только с разрешения, без записи маршрута. Микрофон и геолокация не нужны. Регулируй громкость комфортно. Stillwave не является медицинским устройством.",15,color(R.color.sw_on_surface),false));
+        gap(form,14);LinearLayout attribution=box(color(R.color.sw_surface),20);add(form,attribution);add(attribution,new SceneEntry("info","Источники звуков","Авторство и лицензии",this::credits));
+    });}
+    private void credits(){showPage("credits","Источники звуков",null,(form,draft)->{
         String s="Информация о происхождении записей не найдена.";int id=getResources().getIdentifier("sound_credits","raw",getPackageName());
         if(id!=0)try(BufferedReader br=new BufferedReader(new InputStreamReader(getResources().openRawResource(id),"UTF-8"))){StringBuilder b=new StringBuilder();String line;while((line=br.readLine())!=null)b.append(line).append('\n');s=b.toString().trim();}catch(IOException ignored){}
-        LinearLayout f=fields();TextView v=tx(s,14,color(R.color.sw_on_surface),false);v.setTextIsSelectable(true);add(f,v);dialog("Источники звуков").setView(scrollForm(f)).setPositiveButton("Закрыть",null).show();
-    }
+        LinearLayout info=box(color(R.color.sw_surface),20);TextView v=tx(s,14,color(R.color.sw_on_surface),false);v.setTextIsSelectable(true);add(info,v);add(form,info);
+    });}
 }
