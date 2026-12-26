@@ -45,7 +45,8 @@ public final class MainActivity extends Activity {
     private Boolean restoredInvokerAccessibility;
     private TransportPresentation.Command renderedTransport=TransportPresentation.Command.DISABLED;
     private PlaybackService renderedTransportService;
-    private boolean renderedDawning,renderedRetry;
+    private boolean renderedDawning,renderedWaking,renderedRetry;
+    private long renderedMixRevision;
     private Part immersionEntry;
     private LinearLayout root,body,nav; private ScrollView scroll;
     private TextView timerCountdown,timerStatus;
@@ -604,7 +605,7 @@ public final class MainActivity extends Activity {
     private void transportAction(boolean stop){
         if(service==null||service!=renderedTransportService){refresh();return;}
         final PlaybackService expected=service;final TransportPresentation.Command command=renderedTransport;PlaybackService.State before=expected.snapshot();
-        if(renderedDawning!=before.dawning||!command.matches(true,before.playing,before.loading)){refresh();return;}
+        if(renderedDawning!=before.dawning||renderedWaking!=before.waking||renderedMixRevision!=before.mixRevision||!command.matches(true,before.playing,before.loading)){refresh();return;}
         if(before.dawning&&(stop||before.playing||before.loading)){
             if(transportConfirm!=null&&transportConfirm.isShowing())return;
             final long alarm=AlarmScheduler.nextAt(this);
@@ -1071,7 +1072,7 @@ public final class MainActivity extends Activity {
         if(playPart!=null){
             TransportPresentation transport=TransportPresentation.from(s!=null,playing,loading,s!=null&&s.engaged,
                     s!=null&&s.waking,s!=null&&s.dawning,mutedMaster,s==null?"":NAMES[n],timer,s==null?"":s.error);
-            renderedTransport=transport.command;renderedTransportService=service;renderedDawning=s!=null&&s.dawning;renderedRetry=transport.retry;
+            renderedTransport=transport.command;renderedTransportService=service;renderedDawning=s!=null&&s.dawning;renderedWaking=s!=null&&s.waking;renderedMixRevision=s==null?-1:s.mixRevision;renderedRetry=transport.retry;
             text(playText,transport.action);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));
             if(!transport.accessibleAction.contentEquals(playPart.getContentDescription()))playPart.setContentDescription(transport.accessibleAction);
             playPart.setEnabled(transport.enabled);playPart.setAlpha(transport.enabled?1:.6f);stopPart.setEnabled(transport.enabled);stopPart.setAlpha(transport.enabled?1:.6f);
