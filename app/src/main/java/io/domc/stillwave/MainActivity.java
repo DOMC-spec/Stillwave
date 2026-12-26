@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
         }
     }
     private final ArrayList<PageFrame> pages=new ArrayList<>();
-    private ArrayList<Bundle> pendingPages;
+    private ArrayList<Bundle> pendingPages;private Bundle pendingRootFocus;
     private android.window.OnBackInvokedCallback pageBack;
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;refresh();handler.postDelayed(this,450);}};
     /** Retain the application-context binding across rotation, not an Activity or any View. */
@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName n){live=null;publish();}
     }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         mixes=getSharedPreferences("named_mixes_v1",MODE_PRIVATE);ui=getSharedPreferences("ui_v1",MODE_PRIVATE);
         favorites=new FavoriteScenes(ui.getAll().get(FAVORITES_KEY));
         if(state!=null){autoPermissionPending=state.getBoolean("autoPending");autoPermissionGranted=state.getBoolean("autoGrant");}
@@ -122,7 +122,7 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{int l,t,r,b;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=a.left;t=a.top;r=a.right;b=a.bottom;}
             else{l=i.getSystemWindowInsetLeft();t=i.getSystemWindowInsetTop();r=i.getSystemWindowInsetRight();b=i.getSystemWindowInsetBottom();}v.setPadding(l,t,r,b);return i;});
         appliedPalette=paletteSignature();stage=new FrameLayout(this);stage.addView(root,new FrameLayout.LayoutParams(FULL,FULL));setContentView(stage);root.requestApplyInsets();build();
-        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();else pendingPages=state.getParcelableArrayList("pages");}
+        if(state!=null){nightArt=state.getBoolean("nightArt");if(state.getBoolean("immersed"))showImmersion();else{pendingPages=state.getParcelableArrayList("pages");pendingRootFocus=state.getBundle("pageRootFocus");}}
         binding=(SessionBinding)getLastNonConfigurationInstance();
         if(binding==null)binding=new SessionBinding(getApplicationContext());
         binding.attach(this);
@@ -187,6 +187,7 @@ public final class MainActivity extends Activity {
     private LinearLayout box(int color,int radius){LinearLayout l=col();l.setBackground(shape(color,radius));pad(l,16,15);return l;}
     /** Secondary pages keep the originating views alive. Each editable field updates draft synchronously. */
     private void showPage(String key,String title,Bundle draft,PageBuilder builder){
+        pendingPages=null;pendingRootFocus=null;
         if(draft==null)draft=new Bundle();
         if(!pages.isEmpty()&&pages.get(pages.size()-1).key.equals(key))return;
         View origin=pages.isEmpty()?root:pages.get(pages.size()-1).surface;
@@ -208,7 +209,7 @@ public final class MainActivity extends Activity {
         origin.setVisibility(View.GONE);stage.addView(surface,new FrameLayout.LayoutParams(FULL,FULL));surface.requestApplyInsets();
         PageFrame frame=new PageFrame(key,draft,surface,scroller,focus);pages.add(frame);
         if(Build.VERSION.SDK_INT>=33&&pageBack==null){pageBack=this::closePage;getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,pageBack);}
-        builder.render(content,draft);
+        surface.setFocusableInTouchMode(true);surface.requestFocus();builder.render(content,draft);
     }
     private Bundle pageDraft(){return pages.isEmpty()?null:pages.get(pages.size()-1).draft;}
     private void pageRefresh(Runnable refresh){if(!pages.isEmpty())pages.get(pages.size()-1).refresh=refresh;}
@@ -224,19 +225,52 @@ public final class MainActivity extends Activity {
         refresh();
     }
     private void closePages(){while(!pages.isEmpty())closePage();}
+    private Bundle describeFocus(View container,View focus){
+        if(focus==null)return null;
+        ArrayList<Integer> reversed=new ArrayList<>();View v=focus;
+        while(v!=container){
+            if(!(v.getParent() instanceof ViewGroup))return null;
+            ViewGroup group=(ViewGroup)v.getParent();reversed.add(group.indexOfChild(v));v=group;
+        }
+        int[] path=new int[reversed.size()];for(int i=0;i<path.length;i++)path[i]=reversed.get(path.length-1-i);
+        Bundle result=new Bundle();result.putIntArray("path",path);result.putString("type",focus.getClass().getName());
+        if(focus.getContentDescription()!=null)result.putString("description",focus.getContentDescription().toString());
+        if(focus instanceof EditText){EditText field=(EditText)focus;result.putInt("selectionStart",field.getSelectionStart());result.putInt("selectionEnd",field.getSelectionEnd());}
+        return result;
+    }
+    private void restoreFocus(View container,Bundle saved){
+        if(saved==null)return;int[] path=saved.getIntArray("path");if(path==null)return;View v=container;
+        for(int i:path){if(!(v instanceof ViewGroup)||i<0||i>=((ViewGroup)v).getChildCount())return;v=((ViewGroup)v).getChildAt(i);}
+        String description=v.getContentDescription()==null?null:v.getContentDescription().toString();
+        if(!v.getClass().getName().equals(saved.getString("type"))||!Objects.equals(description,saved.getString("description")))return;
+        if(!v.isShown()||!v.isEnabled()||!v.requestFocus())return;
+        if(v instanceof EditText){EditText field=(EditText)v;int start=saved.getInt("selectionStart",-1),end=saved.getInt("selectionEnd",-1);
+            if(start>=0&&end>=0&&start<=field.length()&&end<=field.length())field.setSelection(start,end);}
+    }
     private void savePages(Bundle out){
         ArrayList<Bundle> saved=new ArrayList<>();
-        if(pendingPages!=null)saved.addAll(pendingPages);
-        else for(PageFrame frame:pages){Bundle entry=new Bundle();entry.putString("key",frame.key);entry.putBundle("draft",new Bundle(frame.draft));entry.putInt("scroll",frame.scroller.getScrollY());saved.add(entry);}
+        if(pendingPages!=null){saved.addAll(pendingPages);out.putBundle("pageRootFocus",pendingRootFocus);}
+        else{
+            out.putBundle("pageRootFocus",describeFocus(root,pages.isEmpty()?root.findFocus():pages.get(0).returnFocus));
+            for(int i=0;i<pages.size();i++){
+                PageFrame frame=pages.get(i);Bundle entry=new Bundle();entry.putString("key",frame.key);
+                entry.putBundle("draft",new Bundle(frame.draft));entry.putInt("scroll",frame.scroller.getScrollY());
+                View focus=i+1<pages.size()?pages.get(i+1).returnFocus:frame.surface.findFocus();
+                entry.putBundle("focus",describeFocus(frame.surface,focus));saved.add(entry);
+            }
+        }
         out.putParcelableArrayList("pages",saved);
     }
     private void restorePagesWhenReady(){
         if(service==null||pendingPages==null)return;
-        ArrayList<Bundle> saved=pendingPages;pendingPages=null;
+        ArrayList<Bundle> saved=pendingPages;Bundle rootFocus=pendingRootFocus;pendingPages=null;pendingRootFocus=null;
+        restoreFocus(root,rootFocus);
         for(Bundle entry:saved){
             String key=entry.getString("key");if(key==null)break;
             int depth=pages.size();restorePage(key,entry.getBundle("draft"));if(pages.size()==depth)break;
-            ScrollView target=pages.get(pages.size()-1).scroller;target.post(()->target.scrollTo(0,entry.getInt("scroll")));
+            PageFrame frame=pages.get(pages.size()-1);
+            frame.scroller.post(()->frame.scroller.scrollTo(0,entry.getInt("scroll")));
+            restoreFocus(frame.surface,entry.getBundle("focus"));
         }
     }
     private void restorePage(String key,Bundle draft){
@@ -245,7 +279,7 @@ public final class MainActivity extends Activity {
             default: break;
         }
     }
-    private void go(int next){closePages();if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
+    private void go(int next){pendingPages=null;pendingRootFocus=null;closePages();if(next==tab){scroll.smoothScrollTo(0,0);return;}scrollPositions[tab]=scroll.getScrollY();tab=next;build();}
     private void build(){
         if(balanceMixer!=null)balanceMixer.setEditingEnabled(false);
         if(sceneBalance!=null)sceneBalance.disable();
@@ -498,7 +532,10 @@ public final class MainActivity extends Activity {
             transportConfirm=dialog(stop?"Остановить рассвет?":"Приостановить рассвет?")
                     .setMessage("Это также отменит запланированный сигнал будильника.")
                     .setNegativeButton("Назад",null).setPositiveButton("Отменить будильник",(d,w)->{
-                        if(service==expected&&expected.snapshot().dawning&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop);
+                        if(service==expected){
+                            PlaybackService.State fresh=expected.snapshot();
+                            if(fresh.dawning&&fresh.mixRevision==before.mixRevision&&AlarmScheduler.nextAt(this)==alarm)runTransport(expected,stop);
+                        }
                     }).create();
             transportConfirm.setOnDismissListener(d->transportConfirm=null);transportConfirm.show();return;
         }
@@ -828,7 +865,7 @@ public final class MainActivity extends Activity {
             text((TextView)autoButton.getChildAt(0),label);if(!label.contentEquals(autoButton.getContentDescription()))autoButton.setContentDescription(label);}
         if(whyAuto!=null){boolean show=s!=null&&s.smartAuto;whyAuto.setVisibility(show?View.VISIBLE:View.GONE);if(show)text(whyAuto,"Почему эта сцена: "+s.autoReason);}
         if(bookmark!=null){boolean favorite=s!=null&&favorites.contains(s.scene);bookmark.setSelected(favorite);bookmark.setEnabled(s!=null&&!s.waking);
-            String label=(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[s==null?0:sceneIndex(s.scene)];
+            String label=s==null?"Избранное недоступно":(favorite?"Убрать из избранного: ":"В избранное: ")+NAMES[sceneIndex(s.scene)];
             if(!label.contentEquals(bookmark.getContentDescription()))bookmark.setContentDescription(label);
             ((Glyph)bookmark.getChildAt(0)).change(favorite?"saved-fill":"saved",color(favorite?R.color.sw_secondary:R.color.sw_on_surface));}
         if(immersion!=null){
@@ -887,17 +924,14 @@ public final class MainActivity extends Activity {
         if(timerLabel!=null)text(timerLabel,timer);
         if(sessionStatus!=null){String st="";if(alarm>0)st="План сигнала "+alarmClock(alarm)+(mutedMaster?" (без звука)":"");text(sessionStatus,st);sessionStatus.setVisibility(st.isEmpty()?View.GONE:View.VISIBLE);}
         if(playPart!=null){
-            String action=loading?"Отмена":playing?"Пауза":"Слушать";
-            text(playText,action);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));
-            playPart.setContentDescription(loading?"Отменить подготовку":playing?"Поставить на паузу":"Слушать");
-            playPart.setEnabled(s!=null);playPart.setAlpha(s!=null?1:.6f);stopPart.setEnabled(s!=null);stopPart.setAlpha(s!=null?1:.6f);
-            text(transportTitle,s==null?"Подключение…":s.waking?(s.dawning?"Рассвет":"Пробуждение"):NAMES[n]);
-            String status=s==null?"Проигрыватель ещё подключается":loading?"Подготовка звука":playing?"Играет":s.engaged?"Пауза":"Остановлено";
-            if(s!=null&&!timer.equals("Без таймера"))status+=" · "+timer;
-            if(mutedMaster)status+=" · Общая громкость 0%";
-            text(transportStatus,status);
-            String error=s==null?"":s.error;boolean hasError=error!=null&&!error.isEmpty();
-            transportErrors.setVisibility(hasError?View.VISIBLE:View.GONE);text(errorText,hasError?error:"");retryPart.setVisibility(hasError&&!playing&&!loading?View.VISIBLE:View.GONE);
+            TransportPresentation transport=TransportPresentation.from(s!=null,playing,loading,s!=null&&s.engaged,
+                    s!=null&&s.waking,s!=null&&s.dawning,mutedMaster,s==null?"":NAMES[n],timer,s==null?"":s.error);
+            text(playText,transport.action);playIcon.change(playing||loading?"pause":"play",color(R.color.sw_on_accent));
+            if(!transport.accessibleAction.contentEquals(playPart.getContentDescription()))playPart.setContentDescription(transport.accessibleAction);
+            playPart.setEnabled(transport.enabled);playPart.setAlpha(transport.enabled?1:.6f);stopPart.setEnabled(transport.enabled);stopPart.setAlpha(transport.enabled?1:.6f);
+            text(transportTitle,transport.title);text(transportStatus,transport.status);
+            transportErrors.setVisibility(transport.error.isEmpty()?View.GONE:View.VISIBLE);text(errorText,transport.error);
+            retryPart.setVisibility(transport.retry?View.VISIBLE:View.GONE);
         }
         restorePagesWhenReady();
         if(!pages.isEmpty()){
