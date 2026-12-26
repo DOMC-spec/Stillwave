@@ -176,9 +176,9 @@ public final class UiProbe extends Instrumentation {
         String[] groups={"Генераторы музыки","Записи музыки","Вода и погода","Лес и камин","Цветные шумы"};
         View root=activity.getWindow().getDecorView();
         idle(()->{
-            android.widget.Switch only=(android.widget.Switch)find(root,"Только включённые",false);
-            require(only.isChecked()&&visibleSliders(root)>0&&visibleSliders(root)<18,"First visit should expose only audible lanes");
-            only.performClick();require(visibleSliders(root)==0,"All-layers view should start collapsed");
+            View only=find(root,"Включённые",false);
+            require(only.isSelected()&&visibleSliders(root)>0&&visibleSliders(root)<18,"First visit should expose only audible lanes");
+            find(root,"Все",false).performClick();require(visibleSliders(root)==0,"All-layers view should start collapsed");
             for(String group:groups){
                 View header=prefix(root,group+". ",false);
                 require(header!=null&&header.isShown()&&header.performClick(),"Category cannot expand: "+group);
@@ -191,7 +191,7 @@ public final class UiProbe extends Instrumentation {
             for(SeekBar bar:ranges(root)){
                 gains[i]=bar.getProgress();labels[i++]=bar.getContentDescription().toString();
             }
-            require(find(root,"Только включённые",false).performClick(),"No active-only scope");
+            require(find(root,"Включённые",false).performClick(),"No active-only scope");
         });
         idle(()->{
             int active=0;
@@ -200,7 +200,7 @@ public final class UiProbe extends Instrumentation {
                 if(gains[i]>0)active++;
             }
             require(active>0&&active<18&&active==visibleSliders(root),"Filter wasn't selective");
-            find(root,"Только включённые",false).performClick();
+            find(root,"Все",false).performClick();
         });
         idle(()->{
             require(visibleSliders(root)==18,"Full scope lost expanded categories");

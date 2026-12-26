@@ -19,6 +19,12 @@ public final class MixerSectionsTest {
         yes(model.expanded(group)&&model.expanded(MixerSections.group("white_noise")),"Quick scope opens active groups");
         yes(!model.include(0,false)&&model.include(.01f,false),"Quick scope includes only nonzero");
         yes(model.include(0,true),"Keep zero row in place until user releases");
+        yes(model.include(0,false,false),"Unknown gains remain reachable while disconnected");
+        yes(!model.include(0,false,true),"Known zero is hidden in active scope");
+        yes(MixerSections.levelLabel(false,true,1).equals("—"),"Unknown gain never looks like 100%");
+        yes(MixerSections.levelLabel(true,false,1).equals("Нет файла"),"Missing recording is not a percentage");
+        yes(MixerSections.levelLabel(true,true,0).equals("0%"),"Real zero");
+        yes(MixerSections.levelLabel(true,true,.001f).equals("<1%"),"Nonzero is not mislabeled as zero");
         model.toggle(group);yes(!model.expanded(group),"Can collapse in active scope");
         model.activeOnly=false;yes(model.expanded(group),"Full scope remembers its own open groups");
         model.activeOnly=true;yes(!model.expanded(group),"Quick scope remembers its own open groups");

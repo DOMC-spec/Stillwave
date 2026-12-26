@@ -19,5 +19,12 @@ final class MixerSections {
     void restore(int all,int selected,boolean only){allOpen=all&ALL;activeOpen=selected&ALL;activeOnly=only;}
     boolean expanded(int i){return ((activeOnly?activeOpen:allOpen)&(1<<i))!=0;}
     void toggle(int i){if(activeOnly)activeOpen^=1<<i;else allOpen^=1<<i;}
-    boolean include(float level,boolean tracking){return !activeOnly||level>0||tracking;}
+    boolean include(float level,boolean tracking){return include(level,tracking,true);}
+    boolean include(float level,boolean tracking,boolean known){return !activeOnly||!known||level>0||tracking;}
+    static String levelLabel(boolean connected,boolean available,float level){
+        if(!available)return "Нет файла";
+        if(!connected)return "—";
+        int percent=Math.max(0,Math.min(100,Math.round(level*100)));
+        return percent==0&&level>0?"<1%":percent+"%";
+    }
 }
